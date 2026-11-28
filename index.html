@@ -775,47 +775,57 @@
                 </section>
 
                 <!-- ==================== TAB 2: KALENDER MENS & SIKLUS ==================== -->
-                <section id="tab-cycle" class="tab-content space-y-5 lg:space-y-6">
-                    <div class="flex items-center justify-between pt-1 gap-2">
-                        <div>
-                            <p class="text-xs sm:text-sm font-medium theme-accent-text">Sinkron & Terlihat oleh Kedua Akun Pasangan 👀</p>
-                            <h1 class="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">Kalender Mens</h1>
+                <section id="tab-cycle" class="tab-content space-y-4 lg:space-y-6">
+                    <div class="flex items-start sm:items-center justify-between pt-1 gap-3">
+                        <div class="min-w-0">
+                            <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full theme-accent-soft text-[11px] font-semibold mb-1.5">
+                                <span class="w-1.5 h-1.5 rounded-full theme-accent-bg animate-pulse"></span>
+                                <span>Sinkron 2 Akun Pasangan 👀</span>
+                            </div>
+                            <h1 class="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">Kalender Mens</h1>
                         </div>
-                        <button onclick="openCycleSettingsModal()" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full theme-accent-bg text-white text-xs font-semibold theme-accent-shadow active:scale-95 transition cursor-pointer">
+                        <button onclick="openCycleSettingsModal()" class="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2.5 sm:px-4 rounded-2xl theme-accent-bg text-white text-xs font-bold theme-accent-shadow active:scale-95 transition cursor-pointer">
                             <i class="ph-bold ph-sliders-horizontal text-sm"></i>
                             <span>Atur Siklus</span>
                         </button>
                     </div>
 
-                    <!-- Ringkasan Status Siklus Saat Ini -->
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-                        <div class="bg-white/95 dark:bg-ios-cardDark p-4 rounded-2xl border border-slate-100 dark:border-neutral-800 shadow-sm flex items-center gap-3.5">
-                            <div class="w-11 h-11 rounded-2xl bg-rose-500/15 text-rose-500 flex items-center justify-center shrink-0">
-                                <i class="ph-fill ph-drop-half-bottom text-xl"></i>
+                    <!-- Ringkasan Status Siklus Saat Ini (Compact Bento) -->
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4">
+                        <div class="col-span-2 sm:col-span-1 bg-white/95 dark:bg-ios-cardDark px-4 py-3.5 rounded-2xl border border-slate-100 dark:border-neutral-800 shadow-sm flex items-center justify-between gap-3">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <div class="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center shrink-0">
+                                    <i class="ph-fill ph-drop-half-bottom text-lg"></i>
+                                </div>
+                                <div class="min-w-0">
+                                    <p class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Fase Saat Ini</p>
+                                    <p id="cycle-current-phase" class="font-display text-sm sm:text-base font-extrabold text-slate-900 dark:text-white truncate mt-0.5">Belum Diatur</p>
+                                </div>
+                            </div>
+                            <span class="sm:hidden text-[10px] font-bold px-2.5 py-1 rounded-full bg-rose-500/10 text-rose-500 shrink-0">Aktif</span>
+                        </div>
+
+                        <div class="bg-white/95 dark:bg-ios-cardDark p-3.5 sm:p-4 rounded-2xl border border-slate-100 dark:border-neutral-800 shadow-sm flex flex-col justify-between gap-2.5">
+                            <div class="flex items-center justify-between">
+                                <div class="w-9 h-9 rounded-xl bg-pink-500/15 text-pink-500 flex items-center justify-center shrink-0">
+                                    <i class="ph-fill ph-calendar-heart text-lg"></i>
+                                </div>
+                                <span class="text-[10px] font-semibold text-slate-400">Haid Berikutnya</span>
                             </div>
                             <div class="min-w-0">
-                                <p class="text-[11px] text-slate-400 font-medium">Fase Saat Ini</p>
-                                <p id="cycle-current-phase" class="font-display text-sm sm:text-base font-extrabold text-slate-900 dark:text-white truncate">Belum Diatur</p>
+                                <p id="cycle-next-period" class="font-display text-xs sm:text-base font-extrabold text-slate-900 dark:text-white truncate">-</p>
                             </div>
                         </div>
 
-                        <div class="bg-white/95 dark:bg-ios-cardDark p-4 rounded-2xl border border-slate-100 dark:border-neutral-800 shadow-sm flex items-center gap-3.5">
-                            <div class="w-11 h-11 rounded-2xl bg-pink-500/15 text-pink-500 flex items-center justify-center shrink-0">
-                                <i class="ph-fill ph-calendar-heart text-xl"></i>
+                        <div class="bg-white/95 dark:bg-ios-cardDark p-3.5 sm:p-4 rounded-2xl border border-slate-100 dark:border-neutral-800 shadow-sm flex flex-col justify-between gap-2.5">
+                            <div class="flex items-center justify-between">
+                                <div class="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
+                                    <i class="ph-fill ph-sparkle text-lg"></i>
+                                </div>
+                                <span class="text-[10px] font-semibold text-slate-400">Masa Subur</span>
                             </div>
                             <div class="min-w-0">
-                                <p class="text-[11px] text-slate-400 font-medium">Perkiraan Mens Berikutnya</p>
-                                <p id="cycle-next-period" class="font-display text-sm sm:text-base font-extrabold text-slate-900 dark:text-white truncate">-</p>
-                            </div>
-                        </div>
-
-                        <div class="bg-white/95 dark:bg-ios-cardDark p-4 rounded-2xl border border-slate-100 dark:border-neutral-800 shadow-sm flex items-center gap-3.5">
-                            <div class="w-11 h-11 rounded-2xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
-                                <i class="ph-fill ph-sparkle text-xl"></i>
-                            </div>
-                            <div class="min-w-0">
-                                <p class="text-[11px] text-slate-400 font-medium">Perkiraan Masa Subur</p>
-                                <p id="cycle-fertile-range" class="font-display text-sm sm:text-base font-extrabold text-slate-900 dark:text-white truncate">-</p>
+                                <p id="cycle-fertile-range" class="font-display text-xs sm:text-base font-extrabold text-slate-900 dark:text-white truncate">-</p>
                             </div>
                         </div>
                     </div>
@@ -999,16 +1009,22 @@
 
                                         <!-- Kontrol Zoom & Tombol Shutter -->
                                         <div id="locket-shutter-bar" class="absolute bottom-3.5 inset-x-3.5 z-20 flex flex-col items-center gap-2.5">
-                                            <div id="locket-zoom-controls" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md border border-white/10 text-white">
-                                                <button type="button" onclick="stepLocketZoom(-0.25)" class="w-6 h-6 rounded-full hover:bg-white/20 flex items-center justify-center cursor-pointer">
-                                                    <i class="ph-bold ph-minus text-xs"></i>
+                                            <div id="locket-zoom-controls" class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/15 text-white">
+                                                <button type="button" id="locket-zoom-btn-05" onclick="setLocketPresetZoom(0.5)"
+                                                    class="px-2.5 py-1 rounded-full text-[11px] font-extrabold transition cursor-pointer text-white/75 hover:text-white">
+                                                    0.5x
                                                 </button>
-                                                <button type="button" id="locket-zoom-badge" onclick="resetLocketZoom()" class="px-2 py-0.5 rounded-full bg-white/15 text-[11px] font-extrabold min-w-[42px] text-center cursor-pointer">
+                                                <button type="button" id="locket-zoom-btn-10" onclick="setLocketPresetZoom(1.0)"
+                                                    class="px-2.5 py-1 rounded-full bg-white text-black text-[11px] font-extrabold transition cursor-pointer shadow-sm">
+                                                    1x
+                                                </button>
+                                                <button type="button" id="locket-zoom-btn-20" onclick="setLocketPresetZoom(2.0)"
+                                                    class="px-2.5 py-1 rounded-full text-[11px] font-extrabold transition cursor-pointer text-white/75 hover:text-white">
+                                                    2x
+                                                </button>
+                                                <span id="locket-zoom-badge" class="hidden px-2 py-0.5 rounded-full bg-amber-400 text-black text-[11px] font-extrabold">
                                                     1.0x
-                                                </button>
-                                                <button type="button" onclick="stepLocketZoom(0.25)" class="w-6 h-6 rounded-full hover:bg-white/20 flex items-center justify-center cursor-pointer">
-                                                    <i class="ph-bold ph-plus text-xs"></i>
-                                                </button>
+                                                </span>
                                             </div>
 
                                             <button type="button" onclick="captureLocketLivePhoto()"
@@ -4839,29 +4855,111 @@
             showToast('Rencana trip dihapus', 'ph-trash');
         };
 
-        // --- 2.5 LOCKET KITA (SLIDE KIRI OTOMATIS KAMERA + ZOOM + SWIPE FEED) ---
+        // --- 2.5 LOCKET KITA (SLIDE KIRI OTOMATIS KAMERA + ZOOM 0.5x-MAX + SWIPE FEED) ---
         let locketMediaStream = null;
         let locketFacingMode = 'user'; // default kamera depan seperti Locket
         let locketZoomLevel = 1.0;
-        let locketZoomMin = 1.0;
+        let locketZoomMin = 0.5;
         let locketZoomMax = 4.0;
         let locketHardwareZoomSupported = false;
+        let locketUltraWideDeviceId = null;
+        let locketMainBackDeviceId = null;
+        let locketActiveDeviceId = null;
+
+        async function detectPhoneCameraLenses() {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const videoInputs = devices.filter(d => d.kind === 'videoinput');
+                const backCams = videoInputs.filter(d =>
+                    /back|rear|environment|belakang/i.test(d.label) &&
+                    !/front|user|depan/i.test(d.label)
+                );
+
+                if (backCams.length > 0) {
+                    const ultra = backCams.find(d => /ultra|wide|0\.5|0,5|macro/i.test(d.label) && !/tele/i.test(d.label));
+                    const main = backCams.find(d => /camera2 0|back camera|main|standard/i.test(d.label)) || backCams[0];
+
+                    locketMainBackDeviceId = main ? main.deviceId : null;
+                    if (ultra && ultra.deviceId !== locketMainBackDeviceId) {
+                        locketUltraWideDeviceId = ultra.deviceId;
+                    } else if (backCams.length >= 2) {
+                        const altCam = backCams.find(d => d.deviceId !== locketMainBackDeviceId);
+                        locketUltraWideDeviceId = altCam ? altCam.deviceId : null;
+                    }
+                }
+            } catch (e) {
+                console.warn('Gagal membaca daftar lensa HP:', e);
+            }
+        }
 
         function updateLocketZoomUI() {
+            const btn05 = document.getElementById('locket-zoom-btn-05');
+            const btn10 = document.getElementById('locket-zoom-btn-10');
+            const btn20 = document.getElementById('locket-zoom-btn-20');
             const badge = document.getElementById('locket-zoom-badge');
-            if (badge) {
-                badge.textContent = `${locketZoomLevel.toFixed(1)}x`;
+
+            const can05 = (locketHardwareZoomSupported && locketZoomMin <= 0.6) ||
+                          (locketFacingMode === 'environment' && !!locketUltraWideDeviceId) ||
+                          locketFacingMode === 'environment';
+
+            const activeClass = 'px-2.5 py-1 rounded-full bg-white text-black text-[11px] font-extrabold transition cursor-pointer shadow-sm';
+            const inactiveClass = 'px-2.5 py-1 rounded-full text-[11px] font-extrabold transition cursor-pointer text-white/75 hover:text-white';
+
+            const is05 = Math.abs(locketZoomLevel - 0.5) < 0.08;
+            const is10 = Math.abs(locketZoomLevel - 1.0) < 0.08;
+            const is20 = Math.abs(locketZoomLevel - 2.0) < 0.08;
+
+            if (btn05) {
+                btn05.className = `${can05 ? '' : 'hidden '}${is05 ? activeClass : inactiveClass}`;
             }
+            if (btn10) btn10.className = is10 ? activeClass : inactiveClass;
+            if (btn20) btn20.className = is20 ? activeClass : inactiveClass;
+
+            if (badge) {
+                if (!is05 && !is10 && !is20) {
+                    badge.textContent = `${locketZoomLevel.toFixed(1)}x`;
+                    badge.classList.remove('hidden');
+                } else {
+                    badge.classList.add('hidden');
+                }
+            }
+
             const videoEl = document.getElementById('locket-live-video');
             if (videoEl) {
-                const visualScale = locketHardwareZoomSupported ? 1.0 : locketZoomLevel;
+                const visualScale = locketHardwareZoomSupported ? 1.0 : Math.max(1.0, locketZoomLevel);
                 const mirrorPrefix = locketFacingMode === 'user' ? 'scaleX(-1) ' : '';
                 videoEl.style.transform = `${mirrorPrefix}scale(${visualScale})`;
             }
         }
 
+        window.setLocketPresetZoom = async function(preset) {
+            if (preset < 1.0 && locketFacingMode === 'user' && !(locketHardwareZoomSupported && locketZoomMin < 1.0)) {
+                locketFacingMode = 'environment';
+                locketZoomLevel = 0.5;
+                await startLocketLiveCamera(true, 0.5);
+                return;
+            }
+
+            if (locketFacingMode === 'environment' && locketUltraWideDeviceId && !(locketHardwareZoomSupported && locketZoomMin < 1.0)) {
+                if (preset < 1.0 && locketActiveDeviceId !== locketUltraWideDeviceId) {
+                    locketZoomLevel = 0.5;
+                    await startLocketLiveCamera(true, 0.5);
+                    return;
+                }
+                if (preset >= 1.0 && locketActiveDeviceId === locketUltraWideDeviceId) {
+                    locketZoomLevel = preset;
+                    await startLocketLiveCamera(true, preset);
+                    return;
+                }
+            }
+
+            await setLocketZoom(preset);
+        };
+
         window.setLocketZoom = async function(targetZoom) {
-            const clamped = Math.max(locketZoomMin, Math.min(locketZoomMax, Math.round(targetZoom * 20) / 20));
+            const effectiveMin = (locketHardwareZoomSupported && locketZoomMin < 1.0) ? locketZoomMin : 1.0;
+            const clamped = Math.max(effectiveMin, Math.min(locketZoomMax, Math.round(targetZoom * 20) / 20));
             locketZoomLevel = clamped;
 
             if (locketHardwareZoomSupported && locketMediaStream) {
@@ -4882,7 +4980,7 @@
         };
 
         window.resetLocketZoom = function() {
-            setLocketZoom(1.0);
+            setLocketPresetZoom(1.0);
         };
 
         (function initLocketPinchAndWheelZoom() {
@@ -4930,7 +5028,7 @@
             }, { passive: false });
         })();
 
-        window.startLocketLiveCamera = async function(showErrToast = false) {
+        window.startLocketLiveCamera = async function(showErrToast = false, preferredZoom = 1.0) {
             const videoEl = document.getElementById('locket-live-video');
             const fallbackEl = document.getElementById('locket-camera-fallback');
             const topControls = document.getElementById('locket-live-top-controls');
@@ -4947,31 +5045,58 @@
 
             try {
                 stopLocketLiveCamera();
+
+                let videoConstraints = {
+                    width: { ideal: 1080 },
+                    height: { ideal: 1080 },
+                    zoom: true
+                };
+
+                if (locketFacingMode === 'environment' && preferredZoom < 1.0 && locketUltraWideDeviceId) {
+                    videoConstraints.deviceId = { exact: locketUltraWideDeviceId };
+                } else if (locketFacingMode === 'environment' && preferredZoom >= 1.0 && locketMainBackDeviceId) {
+                    videoConstraints.deviceId = { exact: locketMainBackDeviceId };
+                } else {
+                    videoConstraints.facingMode = locketFacingMode;
+                }
+
                 const stream = await navigator.mediaDevices.getUserMedia({
-                    video: {
-                        facingMode: locketFacingMode,
-                        width: { ideal: 1080 },
-                        height: { ideal: 1080 }
-                    },
+                    video: videoConstraints,
                     audio: false
                 });
                 locketMediaStream = stream;
                 videoEl.srcObject = stream;
 
-                // Deteksi dukungan hardware zoom jika tersedia pada lensa perangkat
+                await detectPhoneCameraLenses();
+
+                const videoTrack = stream.getVideoTracks()[0];
+                const settings = typeof videoTrack?.getSettings === 'function' ? videoTrack.getSettings() : {};
+                locketActiveDeviceId = settings.deviceId || null;
+
+                // Deteksi dukungan hardware zoom asli sensor/lensa HP (termasuk 0.5x)
                 locketHardwareZoomSupported = false;
                 locketZoomMin = 1.0;
                 locketZoomMax = 4.0;
-                locketZoomLevel = 1.0;
-                const videoTrack = stream.getVideoTracks()[0];
+
                 if (videoTrack && typeof videoTrack.getCapabilities === 'function') {
                     const caps = videoTrack.getCapabilities();
                     if (caps && caps.zoom && typeof caps.zoom.min === 'number' && typeof caps.zoom.max === 'number' && caps.zoom.max > caps.zoom.min) {
                         locketHardwareZoomSupported = true;
-                        locketZoomMin = Math.max(1.0, caps.zoom.min);
-                        locketZoomMax = Math.min(6.0, caps.zoom.max);
-                        locketZoomLevel = locketZoomMin;
+                        locketZoomMin = caps.zoom.min;
+                        locketZoomMax = Math.min(8.0, caps.zoom.max);
                     }
+                }
+
+                if (locketActiveDeviceId && locketActiveDeviceId === locketUltraWideDeviceId && locketZoomMin >= 1.0) {
+                    locketZoomLevel = 0.5;
+                } else if (locketHardwareZoomSupported) {
+                    const target = Math.max(locketZoomMin, Math.min(locketZoomMax, preferredZoom));
+                    locketZoomLevel = target;
+                    try {
+                        await videoTrack.applyConstraints({ advanced: [{ zoom: target }] });
+                    } catch (e) {}
+                } else {
+                    locketZoomLevel = Math.max(1.0, preferredZoom);
                 }
 
                 if (locketFacingMode === 'user') {
@@ -5014,7 +5139,7 @@
         window.flipLocketCamera = async function() {
             locketFacingMode = locketFacingMode === 'user' ? 'environment' : 'user';
             locketZoomLevel = 1.0;
-            await startLocketLiveCamera(true);
+            await startLocketLiveCamera(true, 1.0);
         };
 
         window.captureLocketLivePhoto = function() {
@@ -5028,8 +5153,8 @@
             const vw = videoEl.videoWidth;
             const vh = videoEl.videoHeight;
             const baseSize = Math.min(vw, vh);
-            // Jika menggunakan digital zoom (non-hardware), potong area tengah sesuai level zoom
-            const effectiveZoom = locketHardwareZoomSupported ? 1.0 : locketZoomLevel;
+            // Jika menggunakan digital zoom (non-hardware), potong area tengah sesuai level zoom (>= 1.0)
+            const effectiveZoom = locketHardwareZoomSupported ? 1.0 : Math.max(1.0, locketZoomLevel);
             const cropSize = baseSize / effectiveZoom;
             const sx = (vw - cropSize) / 2;
             const sy = (vh - cropSize) / 2;
