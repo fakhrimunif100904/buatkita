@@ -2005,6 +2005,9 @@
             measurementId: "G-LYKHJ4EWDE"
         };
 
+        // === Isi dengan URL Worker Cloudflare-mu setelah deploy, mis. "https://buatkita-push.namamu.workers.dev" ===
+        const PUSH_WORKER_URL = "https://buatkita-push.fakhr-buatkita.workers.dev";
+
         const FCM_VAPID_KEY = "BN18EznNyj_dBGTnNUUcDr5eegoXx5T8596OPNOwNNoLyBdtoBcbWlxJqKhOxGuaEYQHKEDEp0tth5hZLMntV5Q";
 
         let currentRoomCode = localStorage.getItem('buatkita_room_code') || '';
@@ -2457,6 +2460,23 @@
 
         function sanitizeRoomId(code) {
             return (code || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+        }
+
+        // Minta Worker mengirim push FCM ke HP pasangan (langsung, walau app pasangan tertutup).
+        // Fire-and-forget: tidak pernah menahan UI.
+        function pushToPartner(evt) {
+            try {
+                if (!PUSH_WORKER_URL || !fbUser || !currentRoomCode) return;
+                const roomId = sanitizeRoomId(currentRoomCode);
+                fbUser.getIdToken().then((idToken) =>
+                    fetch(PUSH_WORKER_URL.replace(/\/$/, '') + '/push', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + idToken },
+                        body: JSON.stringify({ roomId, ...evt }),
+                        keepalive: true
+                    })
+                ).catch((e) => console.warn('Push worker error:', e));
+            } catch (e) {}
         }
 
         // --- SMOOTH SHEET ANIMATION & SWIPE GESTURE ENGINE ---
@@ -3095,6 +3115,11 @@
                         lastLoveSignal: lovePayload,
                         updatedAt: nowTs
                     }, { merge: true });
+                    pushToPartner({
+                        title: `❤️ Love dari ${currentUserProfile.displayName}!`,
+                        body: lovePayload.message,
+                        tag: `love-${nowTs}`
+                    });
                 } catch (e) {
                     console.error('Send love sync error:', e);
                 }
@@ -3455,6 +3480,11 @@
                     setDoc(cycleDocRef, cyclePayload),
                     setDoc(roomDocRef, { cycle: cyclePayload, updatedAt: Date.now() }, { merge: true })
                 ]);
+                pushToPartner({
+                    title: `Kalender Mens Diperbarui (${currentUserProfile.displayName}) 🌸`,
+                    body: 'Jadwal siklus atau catatan harian mens telah disinkronkan.',
+                    tag: `cycle-${cyclePayload.updatedAt}`
+                });
             } catch (e) {
                 console.error('Cycle sync error:', e);
             }
@@ -4411,6 +4441,11 @@
 
             renderCoupleActivities();
             await syncRoomMetaToCloud({ activity: true });
+            pushToPartner({
+                title: `${currentUserProfile.displayName}: ${emoji} Lagi ${label}`,
+                body: defaultNote || 'Memperbarui status kegiatannya',
+                tag: `act-${myRole}-${nowTs}`
+            });
             showToast(`Status kamu: ${emoji} Lagi ${label}`, 'ph-sparkle');
         };
 
@@ -4437,6 +4472,11 @@
             renderCoupleActivities();
             closeActivityModal();
             await syncRoomMetaToCloud({ activity: true });
+            pushToPartner({
+                title: `${currentUserProfile.displayName}: ${emoji} ${status}`,
+                body: note || 'Memperbarui status kegiatannya',
+                tag: `act-${myRole}-${nowTs}`
+            });
             showToast(`Status dikirim: ${emoji} ${status}`, 'ph-heart');
         };
 
@@ -4661,6 +4701,13 @@
                 const roomId = sanitizeRoomId(currentRoomCode);
                 const tripRef = doc(fbDb, 'artifacts', appId, 'public', 'data', `trips_${roomId}`, tripId);
                 await setDoc(tripRef, payload);
+                if (!editId) {
+                    pushToPartner({
+                        title: `Trip Baru dari ${currentUserProfile.displayName}! 🗺️`,
+                        body: `${place} • ${formatDateID(date, { weekday: 'short', day: 'numeric', month: 'short' })} pukul ${time}`,
+                        tag: `trip-${tripId}`
+                    });
+                }
             }
 
             tripViewDate = date;
@@ -4897,6 +4944,11 @@
                 const roomId = sanitizeRoomId(currentRoomCode);
                 const alarmRef = doc(fbDb, 'artifacts', appId, 'public', 'data', `alarms_${roomId}`, alarmId);
                 await setDoc(alarmRef, payload);
+                pushToPartner({
+                    title: `⏰ Alarm Baru (${time}) dari ${currentUserProfile.displayName}`,
+                    body: label,
+                    tag: `alarmnew-${alarmId}`
+                });
             } else {
                 appState.partnerAlarms = [...(appState.partnerAlarms || []), payload];
                 renderPartnerAlarms();
@@ -5089,6 +5141,11 @@
                 const roomId = sanitizeRoomId(currentRoomCode);
                 const careRef = doc(fbDb, 'artifacts', appId, 'public', 'data', `care_${roomId}`, careId);
                 await setDoc(careRef, payload);
+                pushToPartner({
+                    title: `${emoji} Pengingat ${category} dari ${currentUserProfile.displayName}`,
+                    body: message,
+                    tag: `care-${careId}`
+                });
             } else {
                 appState.careReminders = [payload, ...(appState.careReminders || [])];
                 renderCareReminders();
@@ -5588,6 +5645,11 @@
                     const roomId = sanitizeRoomId(currentRoomCode);
                     const locketRef = doc(fbDb, 'artifacts', appId, 'public', 'data', `lockets_${roomId}`, locketId);
                     await setDoc(locketRef, payload);
+                    pushToPartner({
+                        title: `📸 Locket Baru dari ${currentUserProfile.displayName}!`,
+                        body: caption || 'Pasanganmu baru saja mengirim foto Locket ❤️',
+                        tag: `locket-${locketId}`
+                    });
                 } else {
                     appState.lockets = [payload, ...(appState.lockets || [])];
                     renderLockets();
@@ -5645,6 +5707,11 @@
                 const roomId = sanitizeRoomId(currentRoomCode);
                 const locketRef = doc(fbDb, 'artifacts', appId, 'public', 'data', `lockets_${roomId}`, locketId);
                 await updateDoc(locketRef, { reactions, lastReaction });
+                pushToPartner({
+                    title: `${emoji} ${currentUserProfile.displayName} bereaksi di Locket!`,
+                    body: item.caption || 'Cek Locket kamu ❤️',
+                    tag: `react-${locketId}-${lastReaction.at}`
+                });
             }
         };
 
@@ -5676,6 +5743,11 @@
                 const roomId = sanitizeRoomId(currentRoomCode);
                 const locketRef = doc(fbDb, 'artifacts', appId, 'public', 'data', `lockets_${roomId}`, locketId);
                 await updateDoc(locketRef, { comments: updatedComments });
+                pushToPartner({
+                    title: `💬 Komentar dari ${currentUserProfile.displayName}`,
+                    body: text,
+                    tag: `comment-${locketId}-${newComment.at}`
+                });
             }
             showToast('Komentar terkirim 💬', 'ph-chat-circle-text');
         };
@@ -6097,6 +6169,11 @@
                     const roomId = sanitizeRoomId(currentRoomCode);
                     const momentRef = doc(fbDb, 'artifacts', appId, 'public', 'data', `moments_${roomId}`, momentId);
                     await setDoc(momentRef, payload);
+                    pushToPartner({
+                        title: `Foto Baru dari ${currentUserProfile.displayName}! 📸`,
+                        body: caption,
+                        tag: `moment-${momentId}`
+                    });
                 } else {
                     appState.moments = [payload, ...(appState.moments || [])];
                     renderMoments();

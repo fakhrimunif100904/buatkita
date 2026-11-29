@@ -3,3 +3,12 @@
 .env.*.local
 .vercel
 node_modules
+worker/
+functions/
+.wrangler/
+.dev.vars
+*serviceAccount*.json
+*firebase-adminsdk*.json
+package.json
+package-lock.json
+api/
