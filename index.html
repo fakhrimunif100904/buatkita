@@ -2117,6 +2117,8 @@
         const triggeredAlarmsSet = new Set();
         let activeRingingAlarm = null;
         let alarmAudioInterval = null;
+        let alarmSpamInterval = null;
+        let alarmSpamTimeout = null;
 
         function cleanupFirestoreListeners() {
             if (typeof unsubscribeRoomDoc === 'function') {
@@ -2403,10 +2405,17 @@
             setInterval(() => {
                 updateClock();
                 checkUpcomingTripReminders();
-            }, 15000);
+            }, 5000);
             setInterval(() => {
                 checkPartnerAlarms();
-            }, 3000);
+            }, 1000);
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible') {
+                    updateClock();
+                    checkUpcomingTripReminders();
+                    checkPartnerAlarms();
+                }
+            });
             renderPinDots();
             updateLockHints();
             updateNotificationUI();
@@ -3693,24 +3702,28 @@
         async function registerInlineServiceWorker() {
             if (!('serviceWorker' in navigator)) return;
             try {
-                if (swBlobUrl) URL.revokeObjectURL(swBlobUrl);
-                const swCode = `
-                    self.addEventListener('install', (e) => self.skipWaiting());
-                    self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
-                    self.addEventListener('notificationclick', (event) => {
-                        event.notification.close();
-                        event.waitUntil(
-                            self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-                                if (clientList.length > 0) return clientList[0].focus();
-                                return self.clients.openWindow('/');
-                            })
-                        );
-                    });
-                `;
-                const blob = new Blob([swCode], { type: 'application/javascript' });
-                swBlobUrl = URL.createObjectURL(blob);
-                swRegistration = await navigator.serviceWorker.register(swBlobUrl);
-            } catch (err) {}
+                swRegistration = await navigator.serviceWorker.register('./sw.js');
+            } catch (err) {
+                try {
+                    if (swBlobUrl) URL.revokeObjectURL(swBlobUrl);
+                    const swCode = `
+                        self.addEventListener('install', (e) => self.skipWaiting());
+                        self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+                        self.addEventListener('notificationclick', (event) => {
+                            event.notification.close();
+                            event.waitUntil(
+                                self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+                                    if (clientList.length > 0) return clientList[0].focus();
+                                    return self.clients.openWindow('./');
+                                })
+                            );
+                        });
+                    `;
+                    const blob = new Blob([swCode], { type: 'application/javascript' });
+                    swBlobUrl = URL.createObjectURL(blob);
+                    swRegistration = await navigator.serviceWorker.register(swBlobUrl);
+                } catch (e) {}
+            }
         }
 
         function updateNotificationUI() {
@@ -4689,6 +4702,17 @@
             } catch (e) {}
         }
 
+        function stopAlarmSpam() {
+            if (alarmSpamInterval) {
+                clearInterval(alarmSpamInterval);
+                alarmSpamInterval = null;
+            }
+            if (alarmSpamTimeout) {
+                clearTimeout(alarmSpamTimeout);
+                alarmSpamTimeout = null;
+            }
+        }
+
         function triggerPartnerAlarmRing(alarm) {
             activeRingingAlarm = alarm;
             document.getElementById('ringing-alarm-sender').textContent = alarm.createdByName || 'Pasangan';
@@ -4701,13 +4725,25 @@
             alarmAudioInterval = setInterval(() => {
                 playAlarmBeepTone();
                 if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
-            }, 2200);
+            }, 2000);
 
-            triggerDeviceNotification(
-                `⏰ ALARM (${alarm.time}) — ${alarm.createdByName || 'Pasangan'}`,
-                alarm.label || 'Waktunya sekarang sayang ❤️',
-                true
-            );
+            stopAlarmSpam();
+
+            const notifTitle = `⏰ ALARM (${alarm.time}) — ${alarm.createdByName || 'Pasangan'}`;
+            const notifBody = alarm.label || 'Waktunya sekarang sayang ❤️';
+
+            // Kirim notifikasi pertama langsung saat alarm berbunyi
+            triggerDeviceNotification(notifTitle, notifBody, true);
+
+            // Spam notifikasi setiap 2 detik selama 10 detik
+            alarmSpamInterval = setInterval(() => {
+                triggerDeviceNotification(notifTitle, notifBody, true);
+            }, 2000);
+
+            // Otomatis berhenti spam tepat di detik ke-10
+            alarmSpamTimeout = setTimeout(() => {
+                stopAlarmSpam();
+            }, 10000);
         }
 
         window.dismissRingingAlarm = async function() {
@@ -4716,6 +4752,7 @@
                 clearInterval(alarmAudioInterval);
                 alarmAudioInterval = null;
             }
+            stopAlarmSpam();
             if (activeRingingAlarm && activeRingingAlarm.repeat === 'once' && !activeRingingAlarm.isSnooze) {
                 await togglePartnerAlarm(activeRingingAlarm.id);
             }
