@@ -1954,6 +1954,7 @@
     <!-- ===================================================================== -->
     <script type="module">
         import { initializeApp, getApps, deleteApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getMessaging, getToken, onMessage } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-messaging.js";
         import {
             getAuth,
             initializeAuth,
@@ -1973,7 +1974,8 @@
             updateDoc,
             deleteDoc,
             onSnapshot,
-            collection
+            collection,
+            arrayUnion
         } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         const EMBEDDED_FIREBASE_CONFIG = {
@@ -1986,6 +1988,8 @@
             appId: "1:705271621323:web:c72ab0a0dd21c844b01d4e",
             measurementId: "G-LYKHJ4EWDE"
         };
+
+        const FCM_VAPID_KEY = "BN18EznNyj_dBGTnNUUcDr5eegoXx5T8596OPNOwNNoLyBdtoBcbWlxJqKhOxGuaEYQHKEDEp0tth5hZLMntV5Q";
 
         let currentRoomCode = localStorage.getItem('buatkita_room_code') || '';
         let customFirebaseConfigRaw = '';
@@ -2064,7 +2068,7 @@
         let enteredPin = '';
         let uploadedImageBase64 = '';
         let swRegistration = null;
-        let swBlobUrl = null;
+        let fcmForegroundListenerAttached = false;
         const triggeredRemindersSet = new Set();
         let isInitialTripsSnapshot = true;
         let isInitialMomentsSnapshot = true;
@@ -2121,33 +2125,185 @@
         let alarmSpamTimeout = null;
 
         function cleanupFirestoreListeners() {
-            if (typeof unsubscribeRoomDoc === 'function') {
-                unsubscribeRoomDoc();
-                unsubscribeRoomDoc = null;
-            }
-            if (typeof unsubscribeTripsCol === 'function') {
-                unsubscribeTripsCol();
-                unsubscribeTripsCol = null;
-            }
-            if (typeof unsubscribeMomentsCol === 'function') {
-                unsubscribeMomentsCol();
-                unsubscribeMomentsCol = null;
-            }
-            if (typeof unsubscribeLocketsCol === 'function') {
-                unsubscribeLocketsCol();
-                unsubscribeLocketsCol = null;
-            }
-            if (typeof unsubscribeCareCol === 'function') {
-                unsubscribeCareCol();
-                unsubscribeCareCol = null;
-            }
-            if (typeof unsubscribeAlarmsCol === 'function') {
-                unsubscribeAlarmsCol();
-                unsubscribeAlarmsCol = null;
+            if (typeof unsubscribeRoomDoc === 'function') { unsubscribeRoomDoc(); unsubscribeRoomDoc = null; }
+            if (typeof unsubscribeTripsCol === 'function') { unsubscribeTripsCol(); unsubscribeTripsCol = null; }
+            if (typeof unsubscribeMomentsCol === 'function') { unsubscribeMomentsCol(); unsubscribeMomentsCol = null; }
+            if (typeof unsubscribeLocketsCol === 'function') { unsubscribeLocketsCol(); unsubscribeLocketsCol = null; }
+            if (typeof unsubscribeCareCol === 'function') { unsubscribeCareCol(); unsubscribeCareCol = null; }
+            if (typeof unsubscribeAlarmsCol === 'function') { unsubscribeAlarmsCol(); unsubscribeAlarmsCol = null; }
+        }
+
+        // --- UNIFIED SERVICE WORKER & PUSH NOTIFICATIONS ---
+        async function ensureServiceWorkerRegistered() {
+            if (!('serviceWorker' in navigator)) return null;
+            if (swRegistration) return swRegistration;
+            try {
+                swRegistration = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+                return swRegistration;
+            } catch (err) {
+                console.warn('Gagal mendaftarkan /firebase-messaging-sw.js:', err);
+                return null;
             }
         }
 
-        // --- UNIFIED BRAND LOGO RENDERER ---
+        async function setupPushNotifications() {
+            if (!('Notification' in window) || !('serviceWorker' in navigator)) return;
+            if (!fbApp || !fbDb || !fbUser) return;
+
+            try {
+                if (Notification.permission === 'default') {
+                    const permission = await Notification.requestPermission();
+                    updateNotificationUI();
+                    if (permission !== 'granted') return;
+                } else if (Notification.permission !== 'granted') {
+                    return;
+                }
+
+                const reg = await ensureServiceWorkerRegistered();
+                if (!reg) return;
+
+                const messaging = getMessaging(fbApp);
+                const currentToken = await getToken(messaging, {
+                    vapidKey: FCM_VAPID_KEY,
+                    serviceWorkerRegistration: reg
+                });
+
+                if (currentToken) {
+                    const appId = getBaseAppId();
+                    const userDocRef = doc(fbDb, 'artifacts', appId, 'public', 'data', 'user_accounts', fbUser.uid);
+
+                    await setDoc(userDocRef, {
+                        fcmTokens: arrayUnion(currentToken),
+                        lastFcmToken: currentToken,
+                        fcmUpdatedAt: Date.now()
+                    }, { merge: true });
+                }
+
+                if (!fcmForegroundListenerAttached) {
+                    fcmForegroundListenerAttached = true;
+                    onMessage(messaging, (payload) => {
+                        console.log('Push diterima saat foreground:', payload);
+                    });
+                }
+            } catch (error) {
+                console.error('Gagal mengaktifkan Push Notification:', error);
+            }
+        }
+
+        // --- THEME PALETTES & BRAND LOGO RENDERER ---
+        const THEME_PALETTES = {
+            rose: {
+                label: 'Rose Pink',
+                c50: '#fff1f2', c100: '#ffe4e6', c200: '#fecdd3', c400: '#fb7185', c500: '#f43f5e', c600: '#e11d48', c950: '#4c0519',
+                rgb: '244, 63, 94',
+                gradFrom: '#f43f5e', gradVia: '#ec4899', gradTo: '#fb923c',
+                surfaceLight: '#FFF5F7', outerLight: '#FCE7EC',
+                barLight: 'rgba(255, 241, 245, 0.90)', barBorderLight: 'rgba(244, 63, 94, 0.16)'
+            },
+            indigo: {
+                label: 'Royal Indigo',
+                c50: '#eef2ff', c100: '#e0e7ff', c200: '#c7d2fe', c400: '#818cf8', c500: '#6366f1', c600: '#4f46e5', c950: '#1e1b4b',
+                rgb: '99, 102, 241',
+                gradFrom: '#4f46e5', gradVia: '#7c3aed', gradTo: '#ec4899',
+                surfaceLight: '#F5F7FF', outerLight: '#E0E7FF',
+                barLight: 'rgba(238, 242, 255, 0.90)', barBorderLight: 'rgba(99, 102, 241, 0.16)'
+            },
+            amber: {
+                label: 'Sunset Amber',
+                c50: '#fffbeb', c100: '#fef3c7', c200: '#fde68a', c400: '#fbbf24', c500: '#f59e0b', c600: '#d97706', c950: '#451a03',
+                rgb: '245, 158, 11',
+                gradFrom: '#f59e0b', gradVia: '#f97316', gradTo: '#f43f5e',
+                surfaceLight: '#FFFBEB', outerLight: '#FEF3C7',
+                barLight: 'rgba(255, 251, 235, 0.90)', barBorderLight: 'rgba(245, 158, 11, 0.16)'
+            },
+            emerald: {
+                label: 'Mint Emerald',
+                c50: '#ecfdf5', c100: '#d1fae5', c200: '#a7f3d0', c400: '#34d399', c500: '#10b981', c600: '#059669', c950: '#022c22',
+                rgb: '16, 185, 129',
+                gradFrom: '#10b981', gradVia: '#14b8a6', gradTo: '#0ea5e9',
+                surfaceLight: '#F0FDF9', outerLight: '#D1FAE5',
+                barLight: 'rgba(236, 253, 245, 0.90)', barBorderLight: 'rgba(16, 185, 129, 0.16)'
+            }
+        };
+
+        function loadLocalThemePrefs() {
+            try {
+                const isDark = localStorage.getItem('buatkita_dark_mode') === '1';
+                const savedAccent = localStorage.getItem('buatkita_accent_theme');
+                appState.darkMode = isDark;
+                if (savedAccent && THEME_PALETTES[savedAccent]) {
+                    appState.accentTheme = savedAccent;
+                }
+            } catch (e) {}
+        }
+
+        function applyTheme() {
+            const html = document.documentElement;
+            const palette = THEME_PALETTES[appState.accentTheme] || THEME_PALETTES.rose;
+
+            if (appState.darkMode) {
+                html.classList.remove('light');
+                html.classList.add('dark');
+                document.getElementById('meta-theme-color')?.setAttribute('content', '#0b0b0d');
+            } else {
+                html.classList.remove('dark');
+                html.classList.add('light');
+                document.getElementById('meta-theme-color')?.setAttribute('content', palette.c50);
+            }
+
+            html.style.setProperty('--theme-50', palette.c50);
+            html.style.setProperty('--theme-100', palette.c100);
+            html.style.setProperty('--theme-200', palette.c200);
+            html.style.setProperty('--theme-400', palette.c400);
+            html.style.setProperty('--theme-500', palette.c500);
+            html.style.setProperty('--theme-600', palette.c600);
+            html.style.setProperty('--theme-950', palette.c950);
+            html.style.setProperty('--theme-rgb', palette.rgb);
+            html.style.setProperty('--theme-grad-from', palette.gradFrom);
+            html.style.setProperty('--theme-grad-via', palette.gradVia);
+            html.style.setProperty('--theme-grad-to', palette.gradTo);
+
+            if (appState.darkMode) {
+                html.style.setProperty('--bottom-bar-bg', 'rgba(24, 24, 27, 0.90)');
+                html.style.setProperty('--bottom-bar-border', 'rgba(255, 255, 255, 0.08)');
+            } else {
+                html.style.setProperty('--app-surface-bg', palette.surfaceLight);
+                html.style.setProperty('--body-outer-bg', palette.outerLight);
+                html.style.setProperty('--bottom-bar-bg', palette.barLight);
+                html.style.setProperty('--bottom-bar-border', palette.barBorderLight);
+            }
+
+            const themeLabel = document.getElementById('active-theme-label');
+            if (themeLabel) themeLabel.textContent = palette.label;
+
+            document.querySelectorAll('.theme-swatch-btn').forEach(btn => {
+                btn.classList.remove('border-rose-500', 'border-indigo-500', 'border-amber-500', 'border-emerald-500');
+                btn.classList.add('border-transparent');
+            });
+            const activeSwatch = document.getElementById(`theme-btn-${appState.accentTheme}`);
+            if (activeSwatch) {
+                activeSwatch.classList.remove('border-transparent');
+                activeSwatch.classList.add(`border-${appState.accentTheme}-500`);
+            }
+        }
+
+        window.setAccentTheme = async function(themeKey) {
+            if (!THEME_PALETTES[themeKey]) return;
+            appState.accentTheme = themeKey;
+            try { localStorage.setItem('buatkita_accent_theme', themeKey); } catch (e) {}
+            applyTheme();
+            renderBrandLogos();
+            await syncRoomMetaToCloud();
+            showToast(`Tema diubah ke ${THEME_PALETTES[themeKey].label}`, 'ph-palette');
+        };
+
+        window.toggleDarkMode = function() {
+            appState.darkMode = !appState.darkMode;
+            try { localStorage.setItem('buatkita_dark_mode', appState.darkMode ? '1' : '0'); } catch (e) {}
+            applyTheme();
+            showToast(appState.darkMode ? 'Mode Gelap Aktif 🌙' : 'Mode Terang Aktif ☀️', 'ph-moon-stars');
+        };
+
         function buildBrandLogoSVG(primaryColor, secondaryColor, uniqueId) {
             return `
                 <svg viewBox="0 0 64 64" class="w-full h-full rounded-2xl drop-shadow-md" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Logo BuatKita">
@@ -2174,7 +2330,6 @@
                 const ctx = canvas.getContext('2d');
                 const s = size / 64;
 
-                // Rounded rect gradient
                 const grad = ctx.createLinearGradient(4 * s, 4 * s, 60 * s, 60 * s);
                 grad.addColorStop(0, primaryColor);
                 grad.addColorStop(1, secondaryColor);
@@ -2189,13 +2344,11 @@
                 ctx.closePath();
                 ctx.fill();
 
-                // White circle
                 ctx.fillStyle = 'rgba(255, 255, 255, 0.97)';
                 ctx.beginPath();
                 ctx.arc(32 * s, 32 * s, 20.5 * s, 0, Math.PI * 2);
                 ctx.fill();
 
-                // Left translucent heart
                 ctx.save();
                 ctx.globalAlpha = 0.45;
                 ctx.fillStyle = primaryColor;
@@ -2204,7 +2357,6 @@
                 ctx.fill(pLeft);
                 ctx.restore();
 
-                // Main right heart
                 ctx.save();
                 ctx.fillStyle = secondaryColor;
                 const pMain = new Path2D('M36.8 22.2C34.6 22.2 32.8 23.4 31.8 25.1C30.8 23.4 29 22.2 26.8 22.2C23.4 22.2 20.6 24.9 20.6 28.5C20.6 36.2 31.8 43.4 31.8 43.4C31.8 43.4 43 36.2 43 28.5C43 24.9 40.2 22.2 36.8 22.2Z');
@@ -2212,7 +2364,6 @@
                 ctx.fill(pMain);
                 ctx.restore();
 
-                // Top right white dot
                 ctx.fillStyle = '#FFFFFF';
                 ctx.beginPath();
                 ctx.arc(45.5 * s, 17.5 * s, 3.2 * s, 0, Math.PI * 2);
@@ -2336,7 +2487,6 @@
 
                 panel.addEventListener('touchstart', (e) => {
                     if (e.touches.length !== 1) return;
-                    // Hanya tarik turun kalau konten panel sudah di scroll paling atas
                     const scrollable = panel.querySelector('.overflow-y-auto');
                     if (scrollable && scrollable.scrollTop > 2 && scrollable.contains(e.target)) {
                         return;
@@ -2354,7 +2504,6 @@
                         currentDeltaY = dy;
                         panel.style.transform = `translateY(${dy}px)`;
                     } else {
-                        // Efek kenyal halus saat ditarik ke atas
                         const resist = Math.max(-24, dy * 0.22);
                         panel.style.transform = `translateY(${resist}px)`;
                     }
@@ -2399,7 +2548,7 @@
             loadLocalThemePrefs();
             renderBrandLogos();
             setTimeout(hideBootSplash, 6000);
-            registerInlineServiceWorker();
+            await ensureServiceWorkerRegistered();
             applyTheme();
             updateClock();
             setInterval(() => {
@@ -2423,6 +2572,7 @@
             renderCareReminders();
             renderPartnerAlarms();
             renderLockets();
+            renderSettings();
             setupKeyboardListeners();
             initSheetSwipeGestures();
 
@@ -2520,6 +2670,7 @@
                     try { localStorage.setItem('buatkita_has_session', '1'); } catch (e) {}
                     fbUser = user;
                     await loadUserProfileFromFirestore(user);
+                    await setupPushNotifications();
                 });
             } catch (err) {
                 console.error('Firebase init error:', err);
@@ -2634,6 +2785,37 @@
             const word = words[Math.floor(Math.random() * words.length)];
             const number = Math.floor(1000 + Math.random() * 9000);
             document.getElementById('auth-room-input').value = `${word}-${number}`;
+        };
+
+        window.generateInitialRoomCode = function() {
+            const words = ['CINTA', 'SAYANG', 'KITA', 'RINDU', 'JANJI'];
+            const word = words[Math.floor(Math.random() * words.length)];
+            const number = Math.floor(1000 + Math.random() * 9000);
+            document.getElementById('first-room-code-input').value = `${word}-${number}`;
+        };
+
+        window.enterInitialRoom = async function() {
+            const raw = document.getElementById('first-room-code-input')?.value || '';
+            const code = sanitizeRoomId(raw);
+            if (!code) {
+                showToast('Masukkan kode room dulu ya!', 'ph-warning');
+                return;
+            }
+            currentRoomCode = code;
+            currentUserProfile.roomCode = code;
+            localStorage.setItem('buatkita_room_code', code);
+
+            if (fbDb && fbUser) {
+                const appId = getBaseAppId();
+                const userDocRef = doc(fbDb, 'artifacts', appId, 'public', 'data', 'user_accounts', fbUser.uid);
+                await setDoc(userDocRef, { roomCode: code, updatedAt: Date.now() }, { merge: true });
+            }
+
+            hideRoomWelcomeScreen();
+            isFirebaseConnected = true;
+            updateCloudStatusUI('connected');
+            attachRealtimeListeners();
+            showToast(`Terhubung ke Room ${code} ❤️`, 'ph-heart');
         };
 
         window.submitFirebaseAuth = async function() {
@@ -3333,13 +3515,11 @@
                 renderSettings();
             });
 
-            let roomSnapshotProcessed = false;
             isInitialRoomSnapshot = true;
             unsubscribeRoomDoc = onSnapshot(roomDocRef, (docSnap) => {
                 if (docSnap.exists()) {
                     const data = docSnap.data();
                     updateLockHints();
-                    roomSnapshotProcessed = true;
                     hideBootSplash();
 
                     if (data.accentTheme && THEME_PALETTES[data.accentTheme]) {
@@ -3472,8 +3652,7 @@
                 console.error('Trips listener error:', error);
             });
 
-
-            // 3b. Lockets Collection (Live Photo Widget + Reaction + Comments)
+            // 3b. Lockets Collection
             const locketsColRef = collection(fbDb, 'artifacts', appId, 'public', 'data', `lockets_${roomId}`);
             isInitialLocketsSnapshot = true;
 
@@ -3551,7 +3730,7 @@
                 console.error('Moments listener error:', error);
             });
 
-            // 4. Care Reminders Collection (Pengingat Makan, Istirahat, dll)
+            // 4. Care Reminders Collection
             const careColRef = collection(fbDb, 'artifacts', appId, 'public', 'data', `care_${roomId}`);
             isInitialCareSnapshot = true;
 
@@ -3586,7 +3765,7 @@
                 console.error('Care reminders listener error:', error);
             });
 
-            // 5. Shared Cycle Listener (Kalender Mens untuk kedua akun pasangan)
+            // 5. Shared Cycle Listener
             const cycleDocRef = doc(fbDb, 'artifacts', appId, 'public', 'data', 'couple_cycles', roomId);
             const unsubSharedCycle = onSnapshot(cycleDocRef, (cycleSnap) => {
                 if (!cycleSnap.exists()) return;
@@ -3607,7 +3786,7 @@
                 unsubSharedCycle();
             };
 
-            // 6. Partner Alarms Collection (Alarm yang disetel pasangan)
+            // 6. Partner Alarms Collection
             const alarmsColRef = collection(fbDb, 'artifacts', appId, 'public', 'data', `alarms_${roomId}`);
             isInitialAlarmsSnapshot = true;
 
@@ -3699,33 +3878,6 @@
             } catch (e) {}
         }
 
-        async function registerInlineServiceWorker() {
-            if (!('serviceWorker' in navigator)) return;
-            try {
-                swRegistration = await navigator.serviceWorker.register('./sw.js');
-            } catch (err) {
-                try {
-                    if (swBlobUrl) URL.revokeObjectURL(swBlobUrl);
-                    const swCode = `
-                        self.addEventListener('install', (e) => self.skipWaiting());
-                        self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
-                        self.addEventListener('notificationclick', (event) => {
-                            event.notification.close();
-                            event.waitUntil(
-                                self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-                                    if (clientList.length > 0) return clientList[0].focus();
-                                    return self.clients.openWindow('./');
-                                })
-                            );
-                        });
-                    `;
-                    const blob = new Blob([swCode], { type: 'application/javascript' });
-                    swBlobUrl = URL.createObjectURL(blob);
-                    swRegistration = await navigator.serviceWorker.register(swBlobUrl);
-                } catch (e) {}
-            }
-        }
-
         function updateNotificationUI() {
             const badge = document.getElementById('notif-permission-badge');
             const desc = document.getElementById('notif-permission-desc');
@@ -3788,6 +3940,7 @@
             }
             if (Notification.permission === 'granted') {
                 updateNotificationUI();
+                await setupPushNotifications();
                 sendTestDeviceNotification();
                 return;
             }
@@ -3796,6 +3949,7 @@
                 updateNotificationUI();
                 renderPartnerAlarms();
                 if (permission === 'granted') {
+                    await setupPushNotifications();
                     triggerDeviceNotification('Notifikasi BuatKita Aktif! ❤️', 'Notifikasi pasangan & pengingat trip siap muncul di HP kamu.');
                     showToast('Izin notifikasi HP aktif!', 'ph-bell-ringing');
                 }
@@ -3838,8 +3992,9 @@
             };
 
             try {
-                if (swRegistration && typeof swRegistration.showNotification === 'function') {
-                    await swRegistration.showNotification(title, options);
+                const reg = await ensureServiceWorkerRegistered();
+                if (reg && typeof reg.showNotification === 'function') {
+                    await reg.showNotification(title, options);
                 } else {
                     new Notification(title, options);
                 }
@@ -4001,6 +4156,38 @@
                 else btnReset.classList.add('hidden');
             }
         }
+
+        window.setPinLengthMode = function(len) {
+            if (len !== 4 && len !== 6) return;
+            appState.pinLength = len;
+            const pinInput = document.getElementById('setting-new-pin');
+            if (pinInput) {
+                pinInput.maxLength = len;
+                pinInput.value = pinInput.value.slice(0, len);
+            }
+            saveLocalPasscodePrefs();
+            renderPinDots();
+            renderSettings();
+            showToast(`Mode PIN ${len} digit dipilih`, 'ph-key');
+        };
+
+        window.updatePasscode = function() {
+            const pinInput = document.getElementById('setting-new-pin');
+            const val = (pinInput?.value || '').trim();
+            if (!new RegExp(`^\\d{${appState.pinLength}}$`).test(val)) {
+                showToast(`PIN harus tepat ${appState.pinLength} digit angka!`, 'ph-warning');
+                return;
+            }
+            appState.passcode = val;
+            appState.passcodeEnabled = true;
+            hasUnlockedInCurrentSession = true;
+            if (pinInput) pinInput.value = '';
+            saveLocalPasscodePrefs();
+            renderPinDots();
+            updateLockHints();
+            renderSettings();
+            showToast(`PIN ${appState.pinLength} digit aktif di perangkat ini!`, 'ph-lock-key');
+        };
 
         window.disablePasscode = function() {
             appState.passcodeEnabled = false;
@@ -4185,17 +4372,17 @@
         };
 
         function renderProfileAndAnniversary() {
-    document.getElementById('couple-names-display').textContent = appState.coupleNames;
-    const sideSub = document.getElementById('sidebar-couple-subtitle');
-    if (sideSub) sideSub.textContent = 'Dibuat untuk Tasya';
+            document.getElementById('couple-names-display').textContent = appState.coupleNames;
+            const sideSub = document.getElementById('sidebar-couple-subtitle');
+            if (sideSub) sideSub.textContent = 'Dibuat untuk Tasya';
 
-    const start = parseDateKeyToLocal(appState.anniversaryDate) || new Date(appState.anniversaryDate);
-    const now = new Date();
-    const todayLocal = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const diffDays = Math.floor(Math.max(0, todayLocal - start) / 86400000);
-    document.getElementById('days-together-count').textContent = diffDays.toLocaleString('id-ID');
-    document.getElementById('anniversary-date-label').textContent = start.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
-}
+            const start = parseDateKeyToLocal(appState.anniversaryDate) || new Date(appState.anniversaryDate);
+            const now = new Date();
+            const todayLocal = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            const diffDays = Math.floor(Math.max(0, todayLocal - start) / 86400000);
+            document.getElementById('days-together-count').textContent = diffDays.toLocaleString('id-ID');
+            document.getElementById('anniversary-date-label').textContent = start.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+        }
 
         // --- 2. TRIP & ITINERARY LOGIC ---
         function getCategoryStyle(cat) {
@@ -4338,7 +4525,6 @@
         };
 
         window.openTripModal = function(editId = null) {
-            const modal = document.getElementById('trip-modal');
             const title = document.getElementById('trip-modal-title');
             if (editId) {
                 const trip = appState.trips.find(t => t.id === editId);
@@ -4483,7 +4669,6 @@
             }).join('');
             updateHomeReminderSummary();
         }
-
 
         // --- FITUR SET ALARM UNTUK PASANGAN ---
         function renderPartnerAlarms() {
@@ -4703,14 +4888,8 @@
         }
 
         function stopAlarmSpam() {
-            if (alarmSpamInterval) {
-                clearInterval(alarmSpamInterval);
-                alarmSpamInterval = null;
-            }
-            if (alarmSpamTimeout) {
-                clearTimeout(alarmSpamTimeout);
-                alarmSpamTimeout = null;
-            }
+            if (alarmSpamInterval) { clearInterval(alarmSpamInterval); alarmSpamInterval = null; }
+            if (alarmSpamTimeout) { clearTimeout(alarmSpamTimeout); alarmSpamTimeout = null; }
         }
 
         function triggerPartnerAlarmRing(alarm) {
@@ -4732,15 +4911,12 @@
             const notifTitle = `⏰ ALARM (${alarm.time}) — ${alarm.createdByName || 'Pasangan'}`;
             const notifBody = alarm.label || 'Waktunya sekarang sayang ❤️';
 
-            // Kirim notifikasi pertama langsung saat alarm berbunyi
             triggerDeviceNotification(notifTitle, notifBody, true);
 
-            // Spam notifikasi setiap 2 detik selama 10 detik
             alarmSpamInterval = setInterval(() => {
                 triggerDeviceNotification(notifTitle, notifBody, true);
             }, 2000);
 
-            // Otomatis berhenti spam tepat di detik ke-10
             alarmSpamTimeout = setTimeout(() => {
                 stopAlarmSpam();
             }, 10000);
@@ -4894,9 +5070,9 @@
             showToast('Rencana trip dihapus', 'ph-trash');
         };
 
-        // --- 2.5 LOCKET KITA (SLIDE KIRI OTOMATIS KAMERA + ZOOM 0.5x-MAX + SWIPE FEED) ---
+        // --- 2.5 LOCKET KITA ---
         let locketMediaStream = null;
-        let locketFacingMode = 'user'; // default kamera depan seperti Locket
+        let locketFacingMode = 'user';
         let locketZoomLevel = 1.0;
         let locketZoomMin = 0.5;
         let locketZoomMax = 4.0;
@@ -5112,7 +5288,6 @@
                 const settings = typeof videoTrack?.getSettings === 'function' ? videoTrack.getSettings() : {};
                 locketActiveDeviceId = settings.deviceId || null;
 
-                // Deteksi dukungan hardware zoom asli sensor/lensa HP (termasuk 0.5x)
                 locketHardwareZoomSupported = false;
                 locketZoomMin = 1.0;
                 locketZoomMax = 4.0;
@@ -5192,7 +5367,6 @@
             const vw = videoEl.videoWidth;
             const vh = videoEl.videoHeight;
             const baseSize = Math.min(vw, vh);
-            // Jika menggunakan digital zoom (non-hardware), potong area tengah sesuai level zoom (>= 1.0)
             const effectiveZoom = locketHardwareZoomSupported ? 1.0 : Math.max(1.0, locketZoomLevel);
             const cropSize = baseSize / effectiveZoom;
             const sx = (vw - cropSize) / 2;
@@ -5365,7 +5539,7 @@
             }
         };
 
-        window.reactToLocket = async function(locketId, emoji, btnEl = null) {
+        window.reactToLocket = async function(locketId, emoji) {
             const item = (appState.lockets || []).find(l => l.id === locketId);
             if (!item) return;
 
@@ -5596,13 +5770,8 @@
                 moveDrag(e.touches[0].clientX, e.touches[0].clientY, e);
             }, { passive: false });
 
-            document.addEventListener('touchend', () => {
-                endDrag();
-            }, { passive: true });
-
-            document.addEventListener('touchcancel', () => {
-                endDrag();
-            }, { passive: true });
+            document.addEventListener('touchend', () => { endDrag(); }, { passive: true });
+            document.addEventListener('touchcancel', () => { endDrag(); }, { passive: true });
 
             document.addEventListener('mousedown', (e) => {
                 if (e.button !== 0) return;
@@ -5642,7 +5811,6 @@
 
         function updateLocketDeckIndicators() {
             const list = appState.lockets || [];
-            const swipeCounter = document.getElementById('locket-swipe-counter');
             const dotsContainer = document.getElementById('locket-deck-dots');
             const camPill = document.getElementById('locket-pill-cam');
             const feedPill = document.getElementById('locket-feed-jump-btn');
@@ -5652,37 +5820,17 @@
                     camPill.className = 'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full theme-accent-bg text-white text-xs font-bold shadow-sm active:scale-95 transition cursor-pointer';
                     feedPill.className = 'inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold text-slate-600 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white active:scale-95 transition cursor-pointer';
                 } else {
-                    camPill.className = 'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold text-slate-600 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white active:scale-95 transition cursor-pointer';
+                    camPill.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold text-slate-600 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white active:scale-95 transition cursor-pointer';
                     feedPill.className = 'inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full theme-accent-bg text-white text-xs font-bold shadow-sm active:scale-95 transition cursor-pointer';
                 }
             }
 
-            if (swipeCounter) {
-                if (currentLocketDeckIndex === 0) {
-                    swipeCounter.textContent = '📸 Kamera';
-                } else {
-                    swipeCounter.textContent = `Foto ${currentLocketDeckIndex} / ${list.length}`;
-                }
-            }
-
             if (dotsContainer) {
-                const totalSlides = 1 + Math.min(list.length, 15);
+                const totalDots = 1 + Math.min(list.length, 10);
                 let dotsHTML = '';
-                for (let i = 0; i < totalSlides; i++) {
-                    const isActive = i === currentLocketDeckIndex;
-                    if (i === 0) {
-                        dotsHTML += `
-                            <button type="button" onclick="scrollToLocketSlide(0)" class="h-2 rounded-full transition-all cursor-pointer flex items-center justify-center ${
-                                isActive ? 'w-6 theme-accent-bg' : 'w-2 bg-slate-300 dark:bg-neutral-700 hover:bg-rose-300'
-                            }" title="Kamera"></button>
-                        `;
-                    } else {
-                        dotsHTML += `
-                            <button type="button" onclick="scrollToLocketSlide(${i})" class="h-2 rounded-full transition-all cursor-pointer ${
-                                isActive ? 'w-5 theme-accent-bg' : 'w-2 bg-slate-300 dark:bg-neutral-700 hover:bg-rose-300'
-                            }" title="Foto ${i}"></button>
-                        `;
-                    }
+                for (let i = 0; i < totalDots; i++) {
+                    const active = i === Math.min(currentLocketDeckIndex, totalDots - 1);
+                    dotsHTML += `<button type="button" onclick="scrollToLocketSlide(${i})" class="h-1.5 rounded-full transition-all cursor-pointer ${active ? 'w-5 theme-accent-bg' : 'w-1.5 bg-slate-300 dark:bg-neutral-700'}"></button>`;
                 }
                 dotsContainer.innerHTML = dotsHTML;
             }
@@ -5696,24 +5844,23 @@
             const list = [...(appState.lockets || [])].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
             if (countPill) countPill.textContent = `${list.length} Foto`;
 
+            // Hapus slide lama kecuali slide 0 (Kamera)
             while (track.children.length > 1) {
                 track.removeChild(track.lastElementChild);
             }
-
-            const reactionChoices = ['❤️', '😍', '😂', '🥺', '🔥', '💋'];
 
             if (list.length === 0) {
                 const emptySlide = document.createElement('div');
                 emptySlide.className = 'locket-deck-slide';
                 emptySlide.innerHTML = `
-                    <div class="bg-white/95 dark:bg-ios-cardDark rounded-[2rem] p-8 sm:p-10 text-center border border-slate-100 dark:border-neutral-800 h-full flex flex-col items-center justify-center min-h-[420px]">
-                        <div class="w-14 h-14 rounded-2xl theme-accent-soft flex items-center justify-center mx-auto mb-3">
-                            <i class="ph-fill ph-images text-2xl"></i>
+                    <div class="bg-white dark:bg-ios-cardDark rounded-[2.25rem] p-6 border border-slate-100/90 dark:border-neutral-800 shadow-[0_8px_30px_rgb(0,0,0,0.04)] text-center space-y-3">
+                        <div class="w-14 h-14 rounded-2xl theme-accent-soft flex items-center justify-center mx-auto">
+                            <i class="ph-fill ph-camera text-2xl"></i>
                         </div>
-                        <p class="text-sm font-bold text-slate-800 dark:text-white">Belum Ada Foto Locket</p>
-                        <p class="text-xs text-slate-400 mt-1 max-w-[230px]">Geser ke kiri untuk menjepret foto pertama kalian!</p>
-                        <button type="button" onclick="scrollToLocketSlide(0)" class="mt-4 px-4 py-2 rounded-full theme-accent-bg text-white text-xs font-bold cursor-pointer">
-                            &larr; Buka Kamera
+                        <p class="text-sm font-extrabold text-slate-900 dark:text-white">Belum Ada Foto Locket</p>
+                        <p class="text-xs text-slate-400">Geser ke kiri untuk menjepret dan mengirim momen pertamamu!</p>
+                        <button type="button" onclick="scrollToLocketSlide(0)" class="px-4 py-2 rounded-full theme-accent-bg text-white text-xs font-bold shadow-sm cursor-pointer">
+                            &larr; Ke Kamera
                         </button>
                     </div>
                 `;
@@ -5725,155 +5872,90 @@
             list.forEach((item, idx) => {
                 const slideIdx = idx + 1;
                 const isMine = item.senderUid && fbUser?.uid && item.senderUid === fbUser.uid;
-                const badgeIcon = item.senderGender === 'cewe' ? '👧' : '👦';
+                const badgeEmoji = item.senderGender === 'cewe' ? '👧' : '👦';
                 const timeStr = formatRelativeTime(item.createdAt);
                 const reactions = item.reactions || {};
+                const reactionChips = ['❤️', '😍', '🔥', '😂'].map(em => {
+                    const cnt = reactions[em] || 0;
+                    return `<button type="button" onclick="reactToLocket('${item.id}', '${em}')" class="px-2.5 py-1 rounded-full bg-slate-100 dark:bg-neutral-800 hover:scale-110 active:scale-95 text-xs font-bold transition cursor-pointer flex items-center gap-1">
+                        <span>${em}</span>${cnt > 0 ? `<span class="text-[10px] theme-accent-text">${cnt}</span>` : ''}
+                    </button>`;
+                }).join('');
+
                 const comments = Array.isArray(item.comments) ? item.comments : [];
+                const commentsHTML = comments.slice(-3).map(c => `
+                    <div class="text-[11px] bg-slate-50 dark:bg-neutral-800/80 px-3 py-1.5 rounded-xl flex items-baseline justify-between gap-2">
+                        <span class="truncate"><strong class="theme-accent-text">${escapeHTML(c.byName || 'Pasangan')}:</strong> ${escapeHTML(c.text)}</span>
+                        <span class="text-[9px] text-slate-400 shrink-0">${formatRelativeTime(c.at)}</span>
+                    </div>
+                `).join('');
 
-                const activeReactionBadges = Object.entries(reactions)
-                    .filter(([, count]) => count > 0)
-                    .map(([emoji, count]) => `
-                        <button type="button" onclick="reactToLocket('${item.id}', '${emoji}', this)" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-500/12 dark:bg-rose-500/20 text-xs font-bold text-slate-800 dark:text-white active:scale-90 transition cursor-pointer">
-                            <span>${emoji}</span>
-                            <span class="text-[11px] theme-accent-text">${count}</span>
-                        </button>
-                    `).join('');
-
-                const commentsHTML = comments.length > 0
-                    ? `<div class="space-y-1.5 pt-1 max-h-28 overflow-y-auto pr-1">
-                        ${comments.map(c => `
-                            <div class="flex items-baseline justify-between gap-2 text-xs bg-slate-50 dark:bg-neutral-800/80 px-3 py-2 rounded-2xl">
-                                <p class="text-slate-700 dark:text-neutral-200 break-words">
-                                    <span class="font-bold theme-accent-text">${c.byGender === 'cewe' ? '👧' : '👦'} ${escapeHTML(c.byName || 'Pasangan')}:</span>
-                                    ${escapeHTML(c.text)}
-                                </p>
-                                <span class="text-[9px] text-slate-400 shrink-0">${formatRelativeTime(c.at)}</span>
-                            </div>
-                        `).join('')}
-                       </div>`
-                    : '';
-
-                const slideEl = document.createElement('div');
-                slideEl.className = 'locket-deck-slide';
-                slideEl.innerHTML = `
-                    <div id="locket-card-${item.id}" data-slide-index="${slideIdx}" class="locket-story-card relative bg-white/95 dark:bg-ios-cardDark rounded-[2rem] p-4 sm:p-5 border border-slate-100 dark:border-neutral-800 shadow-sm space-y-3.5 overflow-hidden">
-                        <!-- Header Pengirim -->
-                        <div class="flex items-center justify-between gap-2">
-                            <div class="flex items-center gap-2.5 min-w-0">
-                                <div class="w-9 h-9 rounded-full theme-accent-soft flex items-center justify-center text-base shrink-0">
-                                    ${badgeIcon}
-                                </div>
+                const slideDiv = document.createElement('div');
+                slideDiv.className = 'locket-deck-slide';
+                slideDiv.innerHTML = `
+                    <div id="locket-card-${item.id}" data-slide-index="${slideIdx}" class="locket-story-card locket-swipe-card relative bg-white dark:bg-ios-cardDark rounded-[2.25rem] p-4 sm:p-5 border border-slate-100/90 dark:border-neutral-800 shadow-[0_8px_30px_rgb(0,0,0,0.04)] space-y-3">
+                        <div class="flex items-center justify-between px-1">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <span class="text-base">${badgeEmoji}</span>
                                 <div class="min-w-0">
-                                    <p class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
-                                        ${isMine ? `${escapeHTML(item.senderName || 'Kamu')} (Kamu)` : escapeHTML(item.senderName || 'Pasangan')}
-                                    </p>
-                                    <p class="text-[10px] text-slate-400">${timeStr}</p>
+                                    <p class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${isMine ? 'Kamu' : escapeHTML(item.senderName || 'Pasangan')}</p>
+                                    <p class="text-[10px] text-slate-400">${timeStr} • ${slideIdx}/${list.length}</p>
                                 </div>
                             </div>
-                            <div class="flex items-center gap-1">
-                                <button type="button" onclick="scrollToLocketSlide(${slideIdx - 1})" class="w-8 h-8 rounded-full bg-slate-100 dark:bg-neutral-800 flex items-center justify-center text-slate-600 dark:text-neutral-300 active:scale-90 transition cursor-pointer" title="${slideIdx === 1 ? 'Ke Kamera' : 'Foto Lebih Baru'}">
-                                    <i class="ph-bold ${slideIdx === 1 ? 'ph-camera' : 'ph-caret-left'} text-xs"></i>
+                            <div class="flex items-center gap-1.5">
+                                <button type="button" onclick="scrollToLocketSlide(0)" class="px-2.5 py-1 rounded-full bg-slate-100 dark:bg-neutral-800 text-[10px] font-bold text-slate-600 dark:text-neutral-300 cursor-pointer">
+                                    Kamera
                                 </button>
-                                <button type="button" onclick="scrollToLocketSlide(${slideIdx + 1})" ${slideIdx >= list.length ? 'disabled' : ''} class="w-8 h-8 rounded-full bg-slate-100 dark:bg-neutral-800 flex items-center justify-center text-slate-600 dark:text-neutral-300 disabled:opacity-30 active:scale-90 transition cursor-pointer" title="Foto Sebelumnya">
-                                    <i class="ph-bold ph-caret-right text-xs"></i>
-                                </button>
-                                <button type="button" onclick="deleteLocketItem('${item.id}')" class="w-8 h-8 rounded-full text-slate-400 hover:text-red-500 flex items-center justify-center transition cursor-pointer ml-1" title="Hapus Locket">
-                                    <i class="ph-bold ph-trash text-sm"></i>
-                                </button>
+                                ${isMine ? `<button type="button" onclick="deleteLocketItem('${item.id}')" class="w-7 h-7 rounded-full bg-red-500/10 text-red-500 flex items-center justify-center cursor-pointer" title="Hapus"><i class="ph-bold ph-trash text-xs"></i></button>` : ''}
                             </div>
                         </div>
 
-                        <!-- Foto Kotak Locket (Story Swipe + Tap Kiri/Kanan) -->
-                        <div class="locket-photo-stage relative locket-card-aspect w-full rounded-[2rem] overflow-hidden bg-slate-200 dark:bg-neutral-800 shadow-md select-none">
-                            <img src="${item.image}" alt="Locket Kita" draggable="false" class="w-full h-full object-cover" onerror="this.src='https://placehold.co/500x500/ff2d55/ffffff?text=Locket+Kita'">
-
-                            <!-- Zona Tap Kiri & Kanan seperti Story -->
-                            <button type="button" aria-label="Foto sebelumnya" onclick="handleLocketStoryZoneTap(${slideIdx}, -1)" class="absolute inset-y-0 left-0 w-1/3 z-10 cursor-pointer focus:outline-none"></button>
-                            <button type="button" aria-label="Foto berikutnya" onclick="handleLocketStoryZoneTap(${slideIdx}, 1)" class="absolute inset-y-0 right-0 w-2/3 z-10 cursor-pointer focus:outline-none"></button>
-
+                        <div class="relative locket-card-aspect w-full rounded-[1.85rem] overflow-hidden bg-neutral-900 shadow-inner">
+                            <img src="${item.image}" alt="Locket" class="w-full h-full object-cover">
+                            <div onclick="handleLocketStoryZoneTap(${slideIdx}, -1)" class="absolute inset-y-0 left-0 w-1/4 z-10 cursor-pointer"></div>
+                            <div onclick="handleLocketStoryZoneTap(${slideIdx}, 1)" class="absolute inset-y-0 right-0 w-1/4 z-10 cursor-pointer"></div>
                             ${item.caption ? `
                                 <div class="absolute bottom-3 inset-x-3 z-20 flex justify-center pointer-events-none">
-                                    <span class="px-3.5 py-1.5 rounded-2xl bg-black/60 backdrop-blur-md text-white text-xs font-semibold text-center shadow-lg max-w-full break-words">
+                                    <span class="px-3.5 py-1.5 rounded-full bg-black/65 backdrop-blur-md text-white text-xs font-semibold text-center max-w-[90%] truncate shadow">
                                         ${escapeHTML(item.caption)}
                                     </span>
                                 </div>
                             ` : ''}
                         </div>
 
-                        <!-- Reaction Bar Cepat -->
-                        <div class="space-y-2">
-                            <div class="flex items-center justify-between gap-1 bg-slate-50 dark:bg-neutral-800/75 p-1.5 rounded-2xl">
-                                ${reactionChoices.map(emoji => `
-                                    <button type="button" onclick="reactToLocket('${item.id}', '${emoji}', this)" class="flex-1 py-1.5 rounded-xl hover:bg-white dark:hover:bg-neutral-700 text-lg active:scale-125 transition-transform cursor-pointer">
-                                        ${emoji}
-                                    </button>
-                                `).join('')}
-                            </div>
-                            ${activeReactionBadges ? `<div class="flex flex-wrap gap-1.5">${activeReactionBadges}</div>` : ''}
+                        <div class="flex items-center justify-between gap-1.5 pt-0.5">
+                            <div class="flex items-center gap-1.5">${reactionChips}</div>
                         </div>
 
-                        <!-- Daftar Komentar & Input Komentar -->
-                        ${commentsHTML}
-                        <div class="flex items-center gap-2 pt-0.5">
-                            <input id="locket-comment-input-${item.id}" type="text" placeholder="Balas / komentar foto ini..." onkeydown="if(event.key==='Enter') addLocketComment('${item.id}')" class="flex-1 px-3.5 py-2.5 rounded-2xl bg-slate-100 dark:bg-neutral-800 text-xs focus:outline-none focus:ring-2 focus:ring-rose-400">
-                            <button type="button" onclick="addLocketComment('${item.id}')" class="w-9 h-9 rounded-full theme-accent-bg text-white flex items-center justify-center shrink-0 active:scale-90 transition cursor-pointer" title="Kirim Komentar">
-                                <i class="ph-fill ph-paper-plane-tilt text-sm"></i>
+                        ${commentsHTML ? `<div class="space-y-1">${commentsHTML}</div>` : ''}
+
+                        <div class="flex items-center gap-1.5">
+                            <input id="locket-comment-input-${item.id}" type="text" maxlength="120" placeholder="Balas foto ini..."
+                                onkeydown="if(event.key==='Enter') addLocketComment('${item.id}')"
+                                class="flex-1 min-w-0 px-3.5 py-2.5 rounded-full bg-slate-100 dark:bg-neutral-800 text-xs focus:outline-none">
+                            <button type="button" onclick="addLocketComment('${item.id}')" class="w-9 h-9 rounded-full theme-accent-bg text-white flex items-center justify-center shrink-0 active:scale-90 transition cursor-pointer">
+                                <i class="ph-bold ph-paper-plane-right text-sm"></i>
                             </button>
                         </div>
                     </div>
                 `;
-                track.appendChild(slideEl);
+                track.appendChild(slideDiv);
             });
 
-            if (currentLocketDeckIndex >= track.children.length) {
-                currentLocketDeckIndex = track.children.length - 1;
-            }
             updateLocketDeckIndicators();
         }
-        // --- 3. GALERI FOTO MOMEN LOGIC ---
-        function renderMoments() {
-            const grid = document.getElementById('moments-grid-container');
-            document.getElementById('total-moments-count').textContent = appState.moments.length;
 
-            if (appState.moments.length === 0) {
-                grid.innerHTML = `
-                    <div class="col-span-full bg-white dark:bg-ios-cardDark rounded-3xl p-10 text-center border border-slate-100 dark:border-neutral-800">
-                        <div class="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-500/10 text-rose-500 flex items-center justify-center mx-auto mb-3">
-                            <i class="ph-fill ph-camera text-2xl"></i>
-                        </div>
-                        <p class="text-sm font-bold">Galeri Masih Kosong</p>
-                        <p class="text-xs text-slate-400 mt-1">Abadikan foto momen manis kalian di sini!</p>
-                    </div>
-                `;
-                return;
-            }
-
-            grid.innerHTML = appState.moments.map(moment => {
-                const dateFormatted = formatDateID(moment.date, { day: 'numeric', month: 'short', year: 'numeric' });
-                const badgeIcon = moment.uploadedByGender === 'cewe' ? '👧' : '👦';
-                return `
-                    <div onclick="openLightbox('${moment.id}')" class="group relative aspect-[4/5] rounded-2xl overflow-hidden bg-slate-200 dark:bg-neutral-800 shadow-sm hover:shadow-lg cursor-pointer active:scale-[0.98] transition-all">
-                        <img src="${moment.image}" alt="${escapeHTML(moment.caption)}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" onerror="this.src='https://placehold.co/400x500/ff2d55/ffffff?text=Momen+Kita'">
-                        <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent"></div>
-                        <span class="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-black/45 backdrop-blur-md text-[10px] font-semibold text-white">
-                            ${badgeIcon} ${escapeHTML(moment.uploadedByName || '')}
-                        </span>
-                        <div class="absolute bottom-0 inset-x-0 p-3.5 text-white">
-                            <span class="text-[10px] font-semibold text-rose-300 block">${dateFormatted}</span>
-                            <p class="text-xs sm:text-sm font-medium line-clamp-2 leading-snug mt-0.5">${escapeHTML(moment.caption)}</p>
-                        </div>
-                    </div>
-                `;
-            }).join('');
-        }
-
+        // --- 3. GALERI FOTO MOMEN ---
         window.openMomentModal = function() {
             uploadedImageBase64 = '';
+            const preview = document.getElementById('moment-preview-img');
+            const placeholder = document.getElementById('moment-upload-placeholder');
+            if (preview) { preview.src = ''; preview.classList.add('hidden'); }
+            if (placeholder) placeholder.classList.remove('hidden');
             document.getElementById('moment-file-input').value = '';
-            document.getElementById('moment-preview-img').classList.add('hidden');
-            document.getElementById('moment-upload-placeholder').classList.remove('hidden');
             document.getElementById('moment-caption-input').value = '';
             document.getElementById('moment-location-input').value = '';
+            document.getElementById('moment-date-input').value = localDateKey();
             openSheetModal('moment-modal');
         };
 
@@ -5888,33 +5970,28 @@
             reader.onload = function(e) {
                 const img = new Image();
                 img.onload = function() {
-                    let quality = 0.72;
-                    let maxWidth = 680;
+                    const maxDim = 960;
+                    let w = img.width;
+                    let h = img.height;
+                    if (w > maxDim || h > maxDim) {
+                        if (w > h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+                        else { w = Math.round((w * maxDim) / h); h = maxDim; }
+                    }
                     const canvas = document.createElement('canvas');
-                    let scale = Math.min(1, maxWidth / img.width);
-                    canvas.width = Math.max(1, Math.round(img.width * scale));
-                    canvas.height = Math.max(1, Math.round(img.height * scale));
-                    const ctx = canvas.getContext('2d');
-                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    canvas.width = w;
+                    canvas.height = h;
+                    canvas.getContext('2d').drawImage(img, 0, 0, w, h);
 
+                    let quality = 0.8;
                     let dataUrl = canvas.toDataURL('image/jpeg', quality);
-                    while (dataUrl.length > 850000 && quality > 0.35) {
+                    while (dataUrl.length > 820000 && quality > 0.35) {
                         quality -= 0.1;
                         dataUrl = canvas.toDataURL('image/jpeg', quality);
                     }
-                    if (dataUrl.length > 850000) {
-                        maxWidth = 480;
-                        scale = Math.min(1, maxWidth / img.width);
-                        canvas.width = Math.max(1, Math.round(img.width * scale));
-                        canvas.height = Math.max(1, Math.round(img.height * scale));
-                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                        dataUrl = canvas.toDataURL('image/jpeg', 0.6);
-                    }
-
                     uploadedImageBase64 = dataUrl;
-                    const previewEl = document.getElementById('moment-preview-img');
-                    previewEl.src = uploadedImageBase64;
-                    previewEl.classList.remove('hidden');
+                    const preview = document.getElementById('moment-preview-img');
+                    preview.src = dataUrl;
+                    preview.classList.remove('hidden');
                     document.getElementById('moment-upload-placeholder').classList.add('hidden');
                 };
                 img.src = e.target.result;
@@ -5923,25 +6000,19 @@
         };
 
         window.saveMomentItem = async function() {
-            const caption = document.getElementById('moment-caption-input').value.trim();
-            const date = document.getElementById('moment-date-input').value || localDateKey();
-            const location = document.getElementById('moment-location-input').value.trim() || 'Tempat Favorit Kita';
-
             if (!uploadedImageBase64) {
-                showToast('Pilih foto kenangan terlebih dahulu ya!', 'ph-camera');
+                showToast('Pilih foto momen terlebih dahulu ya!', 'ph-image');
                 return;
             }
-
-            if (uploadedImageBase64.length > 950000) {
-                showToast('Ukuran foto masih terlalu besar, pilih foto lain ya.', 'ph-warning');
-                return;
-            }
+            const caption = document.getElementById('moment-caption-input').value.trim() || 'Momen indah bersama ❤️';
+            const date = document.getElementById('moment-date-input').value || localDateKey();
+            const location = document.getElementById('moment-location-input').value.trim() || 'Tempat Spesial Kita';
 
             const momentId = 'moment_' + Date.now();
             const payload = {
                 id: momentId,
                 image: uploadedImageBase64,
-                caption: caption || 'Momen indah bersama kamu ❤️',
+                caption,
                 date,
                 location,
                 uploadedByUid: fbUser?.uid || '',
@@ -5951,47 +6022,65 @@
             };
 
             try {
-                if (isFirebaseConnected && fbDb && fbUser) {
+                if (isFirebaseConnected && fbDb && fbUser && currentRoomCode) {
                     const appId = getBaseAppId();
                     const roomId = sanitizeRoomId(currentRoomCode);
                     const momentRef = doc(fbDb, 'artifacts', appId, 'public', 'data', `moments_${roomId}`, momentId);
                     await setDoc(momentRef, payload);
                 } else {
-                    appState.moments = [payload, ...appState.moments.filter(m => m.id !== momentId)];
+                    appState.moments = [payload, ...(appState.moments || [])];
                     renderMoments();
                 }
                 closeMomentModal();
-                showToast('Foto momen tersimpan ke Cloud!', 'ph-heart');
+                spawnFloatingLoveHearts();
+                showToast('Kenangan tersimpan di Galeri Momen! 📸', 'ph-heart');
             } catch (err) {
-                console.error('Upload moment error:', err);
-                showToast('Gagal menyimpan foto: ukuran file terlalu besar', 'ph-warning');
+                console.error('Save moment error:', err);
+                showToast('Gagal menyimpan foto, coba ukuran lebih kecil', 'ph-warning');
             }
         };
 
-        window.openLightbox = function(id) {
-            const moment = appState.moments.find(m => m.id === id);
-            if (!moment) return;
-            document.getElementById('lightbox-img').src = moment.image;
-            document.getElementById('lightbox-date').textContent = formatDateID(moment.date, { day: 'numeric', month: 'long', year: 'numeric' });
-            const badgeIcon = moment.uploadedByGender === 'cewe' ? '👧' : '👦';
-            document.getElementById('lightbox-author').textContent = `${badgeIcon} ${moment.uploadedByName || 'Pasangan'}`;
-            document.getElementById('lightbox-location').textContent = moment.location || 'Momen Spesial';
-            document.getElementById('lightbox-caption').textContent = moment.caption;
+        function renderMoments() {
+            const container = document.getElementById('moments-grid-container');
+            const countEl = document.getElementById('total-moments-count');
+            if (!container) return;
 
-            document.getElementById('lightbox-delete-btn').onclick = async () => {
-                if (isFirebaseConnected && fbDb && fbUser) {
-                    const appId = getBaseAppId();
-                    const roomId = sanitizeRoomId(currentRoomCode);
-                    const momentRef = doc(fbDb, 'artifacts', appId, 'public', 'data', `moments_${roomId}`, id);
-                    await deleteDoc(momentRef);
-                } else {
-                    appState.moments = appState.moments.filter(m => m.id !== id);
-                    renderMoments();
-                }
-                closeLightbox();
-                showToast('Foto momen dihapus', 'ph-trash');
-            };
+            const list = [...(appState.moments || [])].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+            if (countEl) countEl.textContent = String(list.length);
 
+            if (list.length === 0) {
+                container.innerHTML = `
+                    <div class="col-span-full bg-white/95 dark:bg-ios-cardDark rounded-3xl p-10 text-center border border-slate-100 dark:border-neutral-800">
+                        <div class="w-12 h-12 rounded-2xl theme-accent-soft flex items-center justify-center mx-auto mb-3">
+                            <i class="ph-fill ph-images text-2xl"></i>
+                        </div>
+                        <p class="text-sm font-bold">Belum Ada Foto Momen</p>
+                        <p class="text-xs text-slate-400 mt-1">Klik tombol "+ Simpan Foto" untuk mulai mengabadikan kenangan kalian.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = list.map(m => `
+                <div onclick="openLightbox('${m.id}')" class="group relative aspect-square rounded-2xl overflow-hidden bg-slate-100 dark:bg-neutral-800 border border-slate-200/50 dark:border-neutral-800 shadow-sm cursor-pointer">
+                    <img src="${m.image}" alt="${escapeHTML(m.caption)}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300">
+                    <div class="absolute inset-x-0 bottom-0 p-2.5 bg-gradient-to-t from-black/75 via-black/35 to-transparent text-white">
+                        <p class="text-[11px] font-bold truncate">${escapeHTML(m.caption)}</p>
+                        <p class="text-[9px] text-white/75 truncate">${formatDateID(m.date, { day: 'numeric', month: 'short', year: 'numeric' })}</p>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        window.openLightbox = function(momentId) {
+            const item = (appState.moments || []).find(m => m.id === momentId);
+            if (!item) return;
+            document.getElementById('lightbox-img').src = item.image;
+            document.getElementById('lightbox-date').textContent = formatDateID(item.date, { day: 'numeric', month: 'short', year: 'numeric' });
+            document.getElementById('lightbox-author').textContent = `${item.uploadedByGender === 'cewe' ? '👧' : '👦'} ${item.uploadedByName || 'Pasangan'}`;
+            document.getElementById('lightbox-location').textContent = item.location || 'Tempat Spesial';
+            document.getElementById('lightbox-caption').textContent = item.caption || '';
+            document.getElementById('lightbox-delete-btn').onclick = () => deleteMomentItem(item.id);
             openSheetModal('lightbox-modal');
         };
 
@@ -5999,32 +6088,53 @@
             closeSheetModal('lightbox-modal');
         };
 
-        // --- 4. SETTINGS, ROOM & THEME LOGIC ---
+        window.deleteMomentItem = async function(momentId) {
+            if (isFirebaseConnected && fbDb && fbUser && currentRoomCode) {
+                const appId = getBaseAppId();
+                const roomId = sanitizeRoomId(currentRoomCode);
+                const momentRef = doc(fbDb, 'artifacts', appId, 'public', 'data', `moments_${roomId}`, momentId);
+                await deleteDoc(momentRef);
+            } else {
+                appState.moments = (appState.moments || []).filter(m => m.id !== momentId);
+                renderMoments();
+            }
+            closeLightbox();
+            showToast('Foto momen dihapus', 'ph-trash');
+        };
+
+        // --- 4. PENGATURAN & ROOM MODAL ---
         function renderSettings() {
-            document.getElementById('setting-couple-names').value = appState.coupleNames;
-            document.getElementById('setting-anniversary-date').value = appState.anniversaryDate;
-            document.getElementById('settings-room-code-display').textContent = sanitizeRoomId(currentRoomCode) || 'BELUM-ADA';
+            const namesInput = document.getElementById('setting-couple-names');
+            const annivInput = document.getElementById('setting-anniversary-date');
+            if (namesInput && document.activeElement !== namesInput) namesInput.value = appState.coupleNames || '';
+            if (annivInput && document.activeElement !== annivInput) annivInput.value = appState.anniversaryDate || '2024-02-14';
 
             const btn4 = document.getElementById('btn-len-4');
             const btn6 = document.getElementById('btn-len-6');
-            const pinInput = document.getElementById('setting-new-pin');
-
-            if (appState.pinLength === 4) {
-                btn4.className = 'px-3 py-1 rounded-lg text-xs font-semibold theme-accent-bg text-white shadow-xs transition cursor-pointer';
-                btn6.className = 'px-3 py-1 rounded-lg text-xs font-semibold text-slate-500 dark:text-neutral-400 transition cursor-pointer';
-                pinInput.maxLength = 4;
-                pinInput.placeholder = '4 digit';
-            } else {
-                btn6.className = 'px-3 py-1 rounded-lg text-xs font-semibold theme-accent-bg text-white shadow-xs transition cursor-pointer';
-                btn4.className = 'px-3 py-1 rounded-lg text-xs font-semibold text-slate-500 dark:text-neutral-400 transition cursor-pointer';
-                pinInput.maxLength = 6;
-                pinInput.placeholder = '6 digit';
+            if (btn4 && btn6) {
+                if (appState.pinLength === 6) {
+                    btn6.className = 'px-3 py-1 rounded-lg text-xs font-semibold theme-accent-bg text-white shadow-xs transition cursor-pointer';
+                    btn4.className = 'px-3 py-1 rounded-lg text-xs font-semibold text-slate-500 dark:text-neutral-400 transition cursor-pointer';
+                } else {
+                    btn4.className = 'px-3 py-1 rounded-lg text-xs font-semibold theme-accent-bg text-white shadow-xs transition cursor-pointer';
+                    btn6.className = 'px-3 py-1 rounded-lg text-xs font-semibold text-slate-500 dark:text-neutral-400 transition cursor-pointer';
+                }
             }
         }
 
+        window.saveProfileSettings = async function() {
+            const names = document.getElementById('setting-couple-names').value.trim();
+            const anniv = document.getElementById('setting-anniversary-date').value;
+            if (names) appState.coupleNames = names;
+            if (anniv) appState.anniversaryDate = anniv;
+            renderProfileAndAnniversary();
+            await syncRoomMetaToCloud();
+            showToast('Profil pasangan disimpan!', 'ph-heart');
+        };
+
         window.openFirebaseModal = function() {
-            document.getElementById('modal-room-code-input').value = sanitizeRoomId(currentRoomCode);
-            document.getElementById('modal-firebase-config-input').value = customFirebaseConfigRaw;
+            document.getElementById('modal-room-code-input').value = currentRoomCode || '';
+            document.getElementById('modal-firebase-config-input').value = customFirebaseConfigRaw || '';
             openSheetModal('firebase-modal');
         };
 
@@ -6039,306 +6149,93 @@
             document.getElementById('modal-room-code-input').value = `${word}-${number}`;
         };
 
-        window.generateInitialRoomCode = function() {
-            const words = ['CINTA', 'SAYANG', 'KITA', 'RINDU', 'JANJI'];
-            const word = words[Math.floor(Math.random() * words.length)];
-            const number = Math.floor(1000 + Math.random() * 9000);
-            const input = document.getElementById('first-room-code-input');
-            if (input) input.value = `${word}-${number}`;
-        };
+        window.saveFirebaseAndRoomSettings = async function() {
+            const newRoom = sanitizeRoomId(document.getElementById('modal-room-code-input').value);
+            const rawCfg = document.getElementById('modal-firebase-config-input').value.trim();
 
-        window.enterInitialRoom = async function() {
-            const input = document.getElementById('first-room-code-input');
-            const newRoom = sanitizeRoomId(input ? input.value : '');
             if (!newRoom) {
-                showToast('Masukkan kode room terlebih dahulu!', 'ph-warning');
+                showToast('Masukkan Kode Room Pasangan dulu ya!', 'ph-warning');
                 return;
             }
+
             currentRoomCode = newRoom;
             currentUserProfile.roomCode = newRoom;
             localStorage.setItem('buatkita_room_code', newRoom);
-            window.location.hash = `room=${encodeURIComponent(newRoom)}`;
 
             if (fbDb && fbUser) {
                 const appId = getBaseAppId();
                 const userDocRef = doc(fbDb, 'artifacts', appId, 'public', 'data', 'user_accounts', fbUser.uid);
-                await setDoc(userDocRef, {
-                    roomCode: newRoom,
-                    updatedAt: Date.now()
-                }, { merge: true });
+                await setDoc(userDocRef, { roomCode: newRoom, updatedAt: Date.now() }, { merge: true });
             }
 
-            hideRoomWelcomeScreen();
+            closeFirebaseModal();
+
+            if (rawCfg && rawCfg !== customFirebaseConfigRaw) {
+                try {
+                    const parsedCfg = JSON.parse(rawCfg);
+                    customFirebaseConfigRaw = rawCfg;
+                    await initFirebaseCore(parsedCfg);
+                    showToast('Terhubung ke Firebase kustom!', 'ph-cloud-check');
+                    return;
+                } catch (e) {
+                    showToast('Format JSON Firebase Config tidak valid', 'ph-warning');
+                    return;
+                }
+            }
+
             isFirebaseConnected = true;
             updateCloudStatusUI('connected');
             attachRealtimeListeners();
-            showToast(`Terhubung ke Room ${newRoom}!`, 'ph-heart');
+            showToast(`Berpindah ke Room ${newRoom} ❤️`, 'ph-heart');
         };
 
         window.copyRoomCode = function() {
             const code = sanitizeRoomId(currentRoomCode);
-            const baseUrl = window.location.href.split('#')[0];
-            const inviteLink = `${baseUrl}#room=${encodeURIComponent(code)}`;
-
+            if (!code) {
+                showToast('Belum ada kode room aktif', 'ph-warning');
+                return;
+            }
+            const shareUrl = `${window.location.origin}${window.location.pathname}#room=${encodeURIComponent(code)}`;
             if (navigator.clipboard && navigator.clipboard.writeText) {
-                navigator.clipboard.writeText(inviteLink).catch(() => {});
-            }
-            showToast(`Link Room ${code} disalin! Kirim ke pasanganmu`, 'ph-copy');
-        };
-
-        window.saveFirebaseAndRoomSettings = async function() {
-            const newRoom = sanitizeRoomId(document.getElementById('modal-room-code-input').value);
-            const rawConfig = document.getElementById('modal-firebase-config-input').value.trim();
-
-            if (!newRoom) {
-                showToast('Kode ruang tidak boleh kosong!', 'ph-warning');
-                return;
-            }
-
-            currentRoomCode = newRoom;
-            currentUserProfile.roomCode = newRoom;
-            localStorage.setItem('buatkita_room_code', newRoom);
-            window.location.hash = `room=${encodeURIComponent(newRoom)}`;
-
-            if (fbDb && fbUser) {
-                const appId = getBaseAppId();
-                const userDocRef = doc(fbDb, 'artifacts', appId, 'public', 'data', 'user_accounts', fbUser.uid);
-                await setDoc(userDocRef, {
-                    roomCode: newRoom,
-                    updatedAt: Date.now()
-                }, { merge: true });
-            }
-
-            if (rawConfig) {
-                try {
-                    const cleaned = rawConfig.replace(/^[^{]*/, '').replace(/[^}]*$/, '');
-                    const parsed = JSON.parse(cleaned);
-                    if (!parsed.apiKey || !parsed.projectId) {
-                        throw new Error('Config harus memiliki apiKey dan projectId');
-                    }
-                    customFirebaseConfigRaw = rawConfig;
-                    closeFirebaseModal();
-                    await initFirebaseCore(parsed);
-                    showToast(`Terhubung ke Firebase & Room ${newRoom}!`, 'ph-cloud-check');
-                    return;
-                } catch (e) {
-                    showToast('Format JSON Firebase Config tidak valid!', 'ph-warning');
-                    return;
-                }
-            }
-
-            customFirebaseConfigRaw = '';
-            closeFirebaseModal();
-            attachRealtimeListeners();
-            renderSettings();
-            showToast(`Beralih ke Room ${newRoom}!`, 'ph-heart');
-        };
-
-        window.saveProfileSettings = async function() {
-            const names = document.getElementById('setting-couple-names').value.trim();
-            const date = document.getElementById('setting-anniversary-date').value;
-            if (names) appState.coupleNames = names;
-            if (date) appState.anniversaryDate = date;
-            renderProfileAndAnniversary();
-            await syncRoomMetaToCloud();
-            showToast('Profil pasangan diperbarui!', 'ph-heart');
-        };
-
-        window.setPinLengthMode = function(len) {
-            appState.pinLength = len;
-            document.getElementById('setting-new-pin').value = '';
-            saveLocalPasscodePrefs();
-            renderSettings();
-            renderPinDots();
-            updateLockHints();
-        };
-
-        window.updatePasscode = function() {
-            const rawPin = document.getElementById('setting-new-pin').value.trim();
-            const regex = new RegExp(`^\\d{${appState.pinLength}}$`);
-            if (!regex.test(rawPin)) {
-                showToast(`PIN harus berupa ${appState.pinLength} digit angka!`, 'ph-warning');
-                return;
-            }
-            appState.passcode = rawPin;
-            appState.passcodeEnabled = true;
-            hasUnlockedInCurrentSession = true;
-            document.getElementById('setting-new-pin').value = '';
-            saveLocalPasscodePrefs();
-            updateLockHints();
-            renderSettings();
-            showToast(`Kunci PIN ${appState.pinLength} digit aktif di HP ini!`, 'ph-lock-key');
-        };
-
-        const THEME_PALETTES = {
-            rose: {
-                name: 'Rose Pink',
-                c50: '#fff1f2', c100: '#ffe4e6', c200: '#fecdd3',
-                c400: '#fb7185', c500: '#f43f5e', c600: '#e11d48', c950: '#4c0519',
-                rgb: '244, 63, 94',
-                gradFrom: '#f43f5e', gradVia: '#ec4899', gradTo: '#fb923c',
-                barBgLight: 'rgba(255, 241, 245, 0.90)', barBorderLight: 'rgba(244, 63, 94, 0.16)',
-                barBgDark: 'rgba(22, 12, 16, 0.90)', barBorderDark: 'rgba(251, 113, 133, 0.20)',
-                surfaceLight: '#FFF5F7', outerLight: '#FCE7EC',
-                surfaceDark: '#0D080A', outerDark: '#050304'
-            },
-            indigo: {
-                name: 'Midnight Indigo',
-                c50: '#eef2ff', c100: '#e0e7ff', c200: '#c7d2fe',
-                c400: '#818cf8', c500: '#6366f1', c600: '#4f46e5', c950: '#1e1b4b',
-                rgb: '99, 102, 241',
-                gradFrom: '#4f46e5', gradVia: '#7c3aed', gradTo: '#3b82f6',
-                barBgLight: 'rgba(238, 242, 255, 0.90)', barBorderLight: 'rgba(99, 102, 241, 0.16)',
-                barBgDark: 'rgba(13, 14, 28, 0.90)', barBorderDark: 'rgba(129, 140, 248, 0.20)',
-                surfaceLight: '#F4F6FF', outerLight: '#E5E9FF',
-                surfaceDark: '#080912', outerDark: '#030408'
-            },
-            amber: {
-                name: 'Warm Sunset',
-                c50: '#fffbeb', c100: '#fef3c7', c200: '#fde68a',
-                c400: '#fbbf24', c500: '#f59e0b', c600: '#d97706', c950: '#451a03',
-                rgb: '245, 158, 11',
-                gradFrom: '#f59e0b', gradVia: '#f97316', gradTo: '#f43f5e',
-                barBgLight: 'rgba(255, 251, 235, 0.90)', barBorderLight: 'rgba(245, 158, 11, 0.18)',
-                barBgDark: 'rgba(24, 16, 10, 0.90)', barBorderDark: 'rgba(251, 191, 36, 0.20)',
-                surfaceLight: '#FFF9ED', outerLight: '#FDEED0',
-                surfaceDark: '#0E0A06', outerDark: '#050402'
-            },
-            emerald: {
-                name: 'Sage Emerald',
-                c50: '#ecfdf5', c100: '#d1fae5', c200: '#a7f3d0',
-                c400: '#34d399', c500: '#10b981', c600: '#059669', c950: '#022c22',
-                rgb: '16, 185, 129',
-                gradFrom: '#10b981', gradVia: '#14b8a6', gradTo: '#06b6d4',
-                barBgLight: 'rgba(236, 253, 245, 0.90)', barBorderLight: 'rgba(16, 185, 129, 0.16)',
-                barBgDark: 'rgba(9, 22, 18, 0.90)', barBorderDark: 'rgba(52, 211, 153, 0.20)',
-                surfaceLight: '#F2FCF8', outerLight: '#DCF5EB',
-                surfaceDark: '#060D0B', outerDark: '#020504'
-            }
-        };
-
-        function loadLocalThemePrefs() {
-            try {
-                if (localStorage.getItem('buatkita_dark_mode') === '1') {
-                    appState.darkMode = true;
-                }
-                const savedAccent = localStorage.getItem('buatkita_accent_theme');
-                if (savedAccent && THEME_PALETTES[savedAccent]) {
-                    appState.accentTheme = savedAccent;
-                }
-            } catch (e) {}
-        }
-
-        function saveLocalThemePrefs() {
-            try {
-                localStorage.setItem('buatkita_dark_mode', appState.darkMode ? '1' : '0');
-                localStorage.setItem('buatkita_accent_theme', appState.accentTheme);
-            } catch (e) {}
-        }
-
-        window.setAccentTheme = async function(themeKey) {
-            if (!THEME_PALETTES[themeKey]) return;
-            appState.accentTheme = themeKey;
-            saveLocalThemePrefs();
-            applyTheme();
-            renderBrandLogos();
-            await syncRoomMetaToCloud();
-            showToast(`Tema diubah ke ${THEME_PALETTES[themeKey].name}`, 'ph-palette');
-        };
-
-        window.toggleDarkMode = function() {
-            appState.darkMode = !appState.darkMode;
-            saveLocalThemePrefs();
-            applyTheme();
-        };
-
-        function applyTheme() {
-            const html = document.documentElement;
-            const toggleBtn = document.getElementById('dark-mode-toggle');
-            const knob = document.getElementById('dark-mode-knob');
-            const palette = THEME_PALETTES[appState.accentTheme] || THEME_PALETTES.rose;
-
-            html.style.setProperty('--theme-50', palette.c50);
-            html.style.setProperty('--theme-100', palette.c100);
-            html.style.setProperty('--theme-200', palette.c200);
-            html.style.setProperty('--theme-400', palette.c400);
-            html.style.setProperty('--theme-500', palette.c500);
-            html.style.setProperty('--theme-600', palette.c600);
-            html.style.setProperty('--theme-950', palette.c950);
-            html.style.setProperty('--theme-rgb', palette.rgb);
-            html.style.setProperty('--theme-grad-from', palette.gradFrom);
-            html.style.setProperty('--theme-grad-via', palette.gradVia);
-            html.style.setProperty('--theme-grad-to', palette.gradTo);
-
-            if (appState.darkMode) {
-                html.classList.remove('light');
-                html.classList.add('dark');
-                html.style.setProperty('--bottom-bar-bg', palette.barBgDark);
-                html.style.setProperty('--bottom-bar-border', palette.barBorderDark);
-                html.style.setProperty('--app-surface-bg', palette.surfaceDark);
-                html.style.setProperty('--body-outer-bg', palette.outerDark);
-                const metaTheme = document.getElementById('meta-theme-color');
-                if (metaTheme) metaTheme.setAttribute('content', palette.surfaceDark);
-                if (toggleBtn) {
-                    toggleBtn.classList.add('theme-accent-bg');
-                    toggleBtn.classList.remove('bg-slate-200');
-                    knob.classList.add('translate-x-5');
-                    knob.classList.remove('translate-x-0');
-                }
+                navigator.clipboard.writeText(shareUrl).then(() => {
+                    showToast(`Link Room (${code}) berhasil disalin! 📋`, 'ph-copy');
+                }).catch(() => {
+                    showToast(`Kode Room: ${code}`, 'ph-copy');
+                });
             } else {
-                html.classList.remove('dark');
-                html.classList.add('light');
-                html.style.setProperty('--bottom-bar-bg', palette.barBgLight);
-                html.style.setProperty('--bottom-bar-border', palette.barBorderLight);
-                html.style.setProperty('--app-surface-bg', palette.surfaceLight);
-                html.style.setProperty('--body-outer-bg', palette.outerLight);
-                const metaTheme = document.getElementById('meta-theme-color');
-                if (metaTheme) metaTheme.setAttribute('content', palette.surfaceLight);
-                if (toggleBtn) {
-                    toggleBtn.classList.remove('theme-accent-bg');
-                    toggleBtn.classList.add('bg-slate-200');
-                    knob.classList.remove('translate-x-5');
-                    knob.classList.add('translate-x-0');
-                }
+                showToast(`Kode Room: ${code}`, 'ph-copy');
             }
+        };
 
-            const themeLabel = document.getElementById('active-theme-label');
-            if (themeLabel) themeLabel.textContent = palette.name;
-
-            document.querySelectorAll('.theme-swatch-btn').forEach(btn => {
-                btn.style.borderColor = 'transparent';
-            });
-            const activeSwatch = document.getElementById(`theme-btn-${appState.accentTheme}`);
-            if (activeSwatch) {
-                activeSwatch.style.borderColor = palette.c500;
-            }
-        }
-
-        // --- UTILITIES ---
-        let toastTimeout;
-        function showToast(message, iconClass = 'ph-heart') {
-            const toast = document.getElementById('ios-toast');
-            document.getElementById('toast-message').textContent = message;
-            document.getElementById('toast-icon').className = `ph-fill ${iconClass} theme-accent-text text-sm`;
-            toast.classList.remove('opacity-0', '-translate-y-4');
-            toast.classList.add('opacity-100', 'translate-y-0');
-
-            clearTimeout(toastTimeout);
-            toastTimeout = setTimeout(() => {
-                toast.classList.remove('opacity-100', 'translate-y-0');
-                toast.classList.add('opacity-0', '-translate-y-4');
-            }, 2500);
-        }
-
+        // --- UTILITIES: ESCAPE HTML & TOAST ---
         function escapeHTML(str) {
-            if (!str) return '';
-            return String(str)
+            return String(str || '')
                 .replace(/&/g, '&amp;')
                 .replace(/</g, '&lt;')
                 .replace(/>/g, '&gt;')
                 .replace(/"/g, '&quot;')
                 .replace(/'/g, '&#39;');
         }
+
+        let toastTimer = null;
+        window.showToast = function(message, iconClass = 'ph-heart') {
+            const toast = document.getElementById('ios-toast');
+            const msgEl = document.getElementById('toast-message');
+            const iconEl = document.getElementById('toast-icon');
+            if (!toast || !msgEl) return;
+
+            msgEl.textContent = message;
+            if (iconEl) iconEl.className = `ph-fill ${iconClass} text-red-500 text-sm`;
+
+            toast.classList.remove('opacity-0', '-translate-y-4');
+            toast.classList.add('opacity-100', 'translate-y-0');
+
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.add('opacity-0', '-translate-y-4');
+                toast.classList.remove('opacity-100', 'translate-y-0');
+            }, 2800);
+        };
     </script>
 </body>
 </html>

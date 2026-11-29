@@ -1,24 +1,16 @@
 {
   "name": "buatkita",
   "version": "1.0.0",
-  "description": "",
-  "main": "firebase-messaging-sw.js",
+  "description": "Ruang Kencan & Momen Kita",
+  "main": "index.html",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "npx serve .",
+    "build": "echo 'Static site ready'"
   },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/fakhrimunif100904/buatkita.git"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "module",
-  "bugs": {
-    "url": "https://github.com/fakhrimunif100904/buatkita/issues"
-  },
-  "homepage": "https://github.com/fakhrimunif100904/buatkita#readme",
-  "dependencies": {
-    "firebase-admin": "^14.5.1"
-  }
+  "keywords": [
+    "buatkita",
+    "couple-app",
+    "pwa"
+  ],
+  "license": "PRIVATE"
 }
