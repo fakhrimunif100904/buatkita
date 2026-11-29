@@ -12,3 +12,5 @@ functions/
 package.json
 package-lock.json
 api/
+serviceaccount.json
+*serviceaccount*.json
