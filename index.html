@@ -1327,6 +1327,13 @@
                                             <span>Tes Notif HP</span>
                                         </button>
                                     </div>
+                                    <div class="p-3.5 bg-slate-50/70 dark:bg-neutral-900/50 flex items-center justify-between">
+                                        <span class="text-[11px] text-slate-500 dark:text-neutral-400">Cek kenapa notif ke pasangan gagal</span>
+                                        <button onclick="runPushDiagnostics()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full theme-accent-bg text-white text-xs font-semibold active:scale-95 transition cursor-pointer">
+                                            <i class="ph-bold ph-stethoscope"></i>
+                                            <span>Cek Push</span>
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
 
@@ -2191,6 +2198,15 @@
             if (!fbApp || !fbDb || !fbUser) return;
 
             try {
+                if (Notification.permission === 'default') {
+                    if (!window.__notifAsk) {
+                        window.__notifAsk = true;
+                        document.addEventListener('click', () => {
+                            if (Notification.permission === 'default') requestDeviceNotificationPermission();
+                        }, { once: true });
+                    }
+                    return;
+                }
                 if (Notification.permission !== 'granted') return;
 
                 const reg = await ensureServiceWorkerRegistered();
@@ -2489,10 +2505,50 @@
                         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + idToken },
                         body: JSON.stringify({ roomId, ...evt }),
                         keepalive: true
+                    }).then(async (res) => {
+                        let txt = '';
+                        try { txt = (await res.text()).slice(0, 300); } catch (e) {}
+                        window.__lastPush = `HTTP ${res.status} ${txt}`;
                     })
-                ).catch((e) => console.warn('Push worker error:', e));
+                ).catch((e) => { window.__lastPush = 'GAGAL KIRIM ke Worker: ' + (e && e.message || e); console.warn('Push worker error:', e); });
             } catch (e) {}
         }
+
+        window.runPushDiagnostics = async function() {
+            const L = [];
+            try {
+                const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+                L.push(`1. Mode app: ${standalone ? 'Home Screen (OK)' : 'BUKAN Home Screen (iPhone wajib dibuka dari ikon Home Screen)'}`);
+                L.push(`2. Dukungan notif: ${('Notification' in window) ? 'ada' : 'TIDAK ADA'}; izin: ${('Notification' in window) ? Notification.permission : '-'}`);
+                L.push(`3. Worker URL: ${PUSH_WORKER_URL || 'KOSONG'}`);
+                const appId = getBaseAppId();
+                if (fbDb && fbUser) {
+                    const me = await getDoc(doc(fbDb, 'artifacts', appId, 'public', 'data', 'user_accounts', fbUser.uid));
+                    const md = me.exists() ? me.data() : {};
+                    L.push(`4. Token HP ini tersimpan: ${(md.fcmTokens || []).length} token; room: ${md.roomCode || '-'}`);
+                    const partnerRole = currentUserProfile.gender === 'cowo' ? 'cewe' : 'cowo';
+                    const pUid = appState.members?.[partnerRole]?.uid;
+                    if (!pUid) {
+                        L.push('5. Pasangan belum terdaftar di room ini.');
+                    } else {
+                        try {
+                            const ps = await getDoc(doc(fbDb, 'artifacts', appId, 'public', 'data', 'user_accounts', pUid));
+                            const pd = ps.exists() ? ps.data() : {};
+                            L.push(`5. Token HP pasangan: ${(pd.fcmTokens || []).length} token; room: ${pd.roomCode || '-'}${(pd.fcmTokens || []).length ? '' : '  <-- KOSONG: pasangan belum mengizinkan notif / belum pernah buka versi terbaru'}`);
+                        } catch (e) {
+                            L.push('5. Tidak bisa baca data pasangan: ' + (e.code || e.message));
+                        }
+                    }
+                }
+                window.__lastPush = null;
+                pushToPartner({ title: 'Tes Push BuatKita', body: `Tes dari ${currentUserProfile.displayName}`, tag: 'diag-' + Date.now() });
+                await new Promise(r => setTimeout(r, 3500));
+                L.push(`6. Jawaban Worker: ${window.__lastPush || 'belum ada jawaban'}`);
+            } catch (e) {
+                L.push('Error diagnosa: ' + (e.message || e));
+            }
+            alert(L.join('\n\n'));
+        };
 
         // --- SMOOTH SHEET ANIMATION & SWIPE GESTURE ENGINE ---
         function openSheetModal(modalId) {
