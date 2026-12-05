@@ -59,7 +59,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
     
     <!-- Phosphor Icons -->
-    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <script src="https://unpkg.com/@phosphor-icons/web@2.1.1"></script>
 
     <!-- Tailwind Configuration -->
     <script>
@@ -656,7 +656,7 @@
                                 <div class="flex justify-between items-start gap-2">
                                     <div>
                                         <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/20 backdrop-blur-md text-[11px] font-semibold">
-                                            <i class="ph-fill ph-heart text-xs text-red-200"></i> Bersama ...<span id="anniversary-date-label">14 Feb 2024</span>
+                                            <i class="ph-fill ph-heart text-xs text-red-200"></i> Sejak <span id="anniversary-date-label">14 Feb 2024</span>
                                         </span>
                                         <div class="mt-3 flex items-baseline gap-2">
                                             <span id="days-together-count" class="font-display text-4xl sm:text-5xl font-extrabold tracking-tight">1,017</span>
@@ -1969,7 +1969,7 @@
     <!-- ===================================================================== -->
     <script type="module">
         import { initializeApp, getApps, deleteApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getMessaging, getToken, onMessage } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-messaging.js";
+        import { getMessaging, getToken, onMessage, deleteToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-messaging.js";
         import {
             getAuth,
             initializeAuth,
@@ -1991,7 +1991,9 @@
             deleteDoc,
             onSnapshot,
             collection,
-            arrayUnion
+            arrayUnion,
+            arrayRemove,
+            increment
         } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         const EMBEDDED_FIREBASE_CONFIG = {
@@ -2034,6 +2036,9 @@
         };
 
         let authMode = 'login';
+        let pendingAuthRoom = '';
+        let localSnoozes = [];
+        let locketCamToken = 0;
         let selectedRegisterGender = 'cowo';
 
         const defaultState = {
@@ -2170,13 +2175,7 @@
             if (!fbApp || !fbDb || !fbUser) return;
 
             try {
-                if (Notification.permission === 'default') {
-                    const permission = await Notification.requestPermission();
-                    updateNotificationUI();
-                    if (permission !== 'granted') return;
-                } else if (Notification.permission !== 'granted') {
-                    return;
-                }
+                if (Notification.permission !== 'granted') return;
 
                 const reg = await ensureServiceWorkerRegistered();
                 if (!reg) return;
@@ -2537,6 +2536,7 @@
 
                 panel.addEventListener('touchstart', (e) => {
                     if (e.touches.length !== 1) return;
+                    if (e.target.closest('input, textarea, select')) return;
                     const scrollable = panel.querySelector('.overflow-y-auto');
                     if (scrollable && scrollable.scrollTop > 2 && scrollable.contains(e.target)) {
                         return;
@@ -2598,7 +2598,7 @@
             loadLocalThemePrefs();
             renderBrandLogos();
             setTimeout(hideBootSplash, 6000);
-            await ensureServiceWorkerRegistered();
+            ensureServiceWorkerRegistered();
             applyTheme();
             updateClock();
             setInterval(() => {
@@ -2609,6 +2609,9 @@
                 checkPartnerAlarms();
             }, 1000);
             document.addEventListener('visibilitychange', () => {
+                const camTab = document.getElementById('tab-locket')?.classList.contains('active');
+                if (document.visibilityState === 'hidden') stopLocketLiveCamera();
+                else if (camTab && currentLocketDeckIndex === 0) startLocketLiveCamera(false);
                 if (document.visibilityState === 'visible') {
                     updateClock();
                     checkUpcomingTripReminders();
@@ -2713,6 +2716,9 @@
                     if (!user) {
                         cleanupFirestoreListeners();
                         try { localStorage.removeItem('buatkita_has_session'); } catch (e) {}
+                        currentRoomCode = ''; currentUserProfile.roomCode = '';
+                        try { localStorage.removeItem('buatkita_room_code'); } catch (e) {}
+                        Object.assign(appState, { trips: [], moments: [], lockets: [], careReminders: [], partnerAlarms: [], members: { cowo: null, cewe: null } });
                         fbUser = null;
                         isFirebaseConnected = false;
                         hasUnlockedInCurrentSession = false;
@@ -2737,7 +2743,7 @@
             const appId = getBaseAppId();
             const userDocRef = doc(fbDb, 'artifacts', appId, 'public', 'data', 'user_accounts', user.uid);
             const savedGender = localStorage.getItem('buatkita_gender') || 'cowo';
-            const inputRoom = sanitizeRoomId(document.getElementById('auth-room-input')?.value || currentRoomCode);
+            const inputRoom = pendingAuthRoom; pendingAuthRoom = '';
 
             try {
                 const snap = await getDoc(userDocRef);
@@ -2748,7 +2754,7 @@
                         email: data.email || user.email || '',
                         displayName: data.displayName || user.displayName || (data.gender === 'cewe' ? 'Cewe' : 'Cowo'),
                         gender: data.gender === 'cewe' ? 'cewe' : 'cowo',
-                        roomCode: sanitizeRoomId(inputRoom || data.roomCode || currentRoomCode)
+                        roomCode: sanitizeRoomId(inputRoom || data.roomCode)
                     };
                 } else {
                     currentUserProfile = {
@@ -2778,7 +2784,7 @@
                     email: user.email || '',
                     displayName: user.displayName || (user.email ? user.email.split('@')[0] : 'Kamu'),
                     gender: savedGender,
-                    roomCode: inputRoom
+                    roomCode: inputRoom || currentRoomCode
                 };
             }
 
@@ -2877,6 +2883,7 @@
             const password = document.getElementById('auth-password-input').value;
             const nameInput = document.getElementById('auth-name-input').value.trim();
             const roomInput = sanitizeRoomId(document.getElementById('auth-room-input').value);
+            pendingAuthRoom = roomInput;
 
             if (!email || !password) {
                 showToast('Isi email dan password dulu ya!', 'ph-warning');
@@ -2942,8 +2949,22 @@
             }
         };
 
+        async function removeThisDevicePushToken() {
+            try {
+                if (!fbApp || !fbDb || !fbUser || !('Notification' in window) || Notification.permission !== 'granted') return;
+                const messaging = getMessaging(fbApp);
+                const reg = await ensureServiceWorkerRegistered();
+                const token = await getToken(messaging, { vapidKey: FCM_VAPID_KEY, serviceWorkerRegistration: reg });
+                if (token) {
+                    await setDoc(doc(fbDb, 'artifacts', getBaseAppId(), 'public', 'data', 'user_accounts', fbUser.uid), { fcmTokens: arrayRemove(token) }, { merge: true });
+                }
+                await deleteToken(messaging);
+            } catch (e) {}
+        }
+
         window.logoutFirebaseAccount = async function() {
             try {
+                await removeThisDevicePushToken();
                 cleanupFirestoreListeners();
                 try { localStorage.removeItem('buatkita_has_session'); } catch (e) {}
                 await signOut(fbAuth);
@@ -3111,7 +3132,7 @@
                 const roomDocRef = doc(fbDb, 'artifacts', appId, 'public', 'data', 'couple_rooms', roomId);
                 try {
                     await setDoc(roomDocRef, {
-                        loveCount: newCount,
+                        loveCount: increment(1),
                         lastLoveSignal: lovePayload,
                         updatedAt: nowTs
                     }, { merge: true });
@@ -3205,7 +3226,8 @@
 
             const todayInfo = classifyCycleDate(todayKey);
             let nextPeriodKey = cycleCfg.lastPeriodDate;
-            while (nextPeriodKey < todayKey) {
+            let guard = 0;
+            while (nextPeriodKey && nextPeriodKey < todayKey && guard++ < 500) {
                 nextPeriodKey = addDaysToDateKey(nextPeriodKey, cycleLen);
             }
             const daysUntilNext = diffDaysDateKeys(todayKey, nextPeriodKey);
@@ -3338,8 +3360,10 @@
             }
 
             const log = appState.cycle?.dayLogs?.[cycleSelectedDate] || {};
-            if (moodInput) moodInput.value = log.mood || '';
-            if (noteInput) noteInput.value = log.note || '';
+            const dateChanged = renderCycleSelectedDayPanel._d !== cycleSelectedDate;
+            renderCycleSelectedDayPanel._d = cycleSelectedDate;
+            if (moodInput && (dateChanged || document.activeElement !== moodInput)) moodInput.value = log.mood || '';
+            if (noteInput && (dateChanged || document.activeElement !== noteInput)) noteInput.value = log.note || '';
         }
 
         window.shiftCycleMonth = function(delta) {
@@ -3549,7 +3573,8 @@
                     };
 
                     let updatedCoupleNames = existing.coupleNames || 'Cowo & Cewe';
-                    if (updatedMembers.cowo?.displayName && updatedMembers.cewe?.displayName) {
+                    if (updatedMembers.cowo?.displayName && updatedMembers.cewe?.displayName &&
+                        (!existing.coupleNames || existing.coupleNames === 'Cowo & Cewe' || /Pasangan/.test(existing.coupleNames))) {
                         updatedCoupleNames = `${updatedMembers.cowo.displayName} & ${updatedMembers.cewe.displayName}`;
                     }
 
@@ -3586,8 +3611,9 @@
                     updateLockHints();
                     hideBootSplash();
 
-                    if (data.accentTheme && THEME_PALETTES[data.accentTheme]) {
+                    if (data.accentTheme && THEME_PALETTES[data.accentTheme] && data.accentTheme !== appState.accentTheme) {
                         appState.accentTheme = data.accentTheme;
+                        try { localStorage.setItem('buatkita_accent_theme', data.accentTheme); } catch (e) {}
                         applyTheme();
                         renderBrandLogos();
                     }
@@ -3986,6 +4012,9 @@
                     desc.textContent = 'Notifikasi dikirim langsung ke layar kunci / bar HP';
                     btn.textContent = 'Izin Aktif ✓';
                     icon.className = 'ph-fill ph-bell-ringing text-lg text-emerald-500';
+                } else if (perm === 'default') {
+                    badge.textContent = 'Belum Diizinkan';
+                    btn.textContent = 'Aktifkan Notifikasi';
                 } else if (perm === 'denied') {
                     badge.textContent = 'Diblokir';
                     badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/15 text-red-600 dark:text-red-400';
@@ -5063,14 +5092,7 @@
             if (!prev) return;
             const snoozeDt = new Date(Date.now() + 5 * 60000);
             const snoozeTime = `${pad2(snoozeDt.getHours())}:${pad2(snoozeDt.getMinutes())}`;
-            const snoozeAlarm = {
-                ...prev,
-                id: 'snooze_' + Date.now(),
-                time: snoozeTime,
-                repeat: 'once',
-                isSnooze: true
-            };
-            appState.partnerAlarms = [...(appState.partnerAlarms || []), snoozeAlarm];
+            localSnoozes.push({ ...prev, id: 'snooze_' + Date.now(), time: snoozeTime, repeat: 'once', isSnooze: true, enabled: true });
             renderPartnerAlarms();
             showToast(`Alarm ditunda 5 menit (${snoozeTime})`, 'ph-alarm');
         };
@@ -5080,7 +5102,7 @@
             const currentHHMM = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
             const todayKey = localDateKey(now);
 
-            (appState.partnerAlarms || []).forEach(alarm => {
+            [...(appState.partnerAlarms || []), ...localSnoozes].forEach(alarm => {
                 if (!alarm.enabled) return;
                 if (alarm.time !== currentHHMM) return;
 
@@ -5093,6 +5115,7 @@
                 triggeredAlarmsSet.add(triggerKey);
 
                 triggerPartnerAlarmRing(alarm);
+                if (alarm.isSnooze) localSnoozes = localSnoozes.filter(s => s.id !== alarm.id);
             });
         }
 
@@ -5185,6 +5208,7 @@
         };
 
         window.deleteTrip = async function(id) {
+            if (!confirm('Hapus rencana trip ini?')) return;
             if (isFirebaseConnected && fbDb && fbUser) {
                 const appId = getBaseAppId();
                 const roomId = sanitizeRoomId(currentRoomCode);
@@ -5387,6 +5411,7 @@
 
             try {
                 stopLocketLiveCamera();
+                const myToken = ++locketCamToken;
 
                 let videoConstraints = {
                     width: { ideal: 1080 },
@@ -5406,6 +5431,10 @@
                     video: videoConstraints,
                     audio: false
                 });
+                if (myToken !== locketCamToken || !document.getElementById('tab-locket')?.classList.contains('active')) {
+                    stream.getTracks().forEach(t => t.stop());
+                    return;
+                }
                 locketMediaStream = stream;
                 videoEl.srcObject = stream;
 
@@ -5467,6 +5496,7 @@
         };
 
         window.stopLocketLiveCamera = function() {
+            locketCamToken++;
             if (locketMediaStream) {
                 try {
                     locketMediaStream.getTracks().forEach(track => track.stop());
@@ -5675,6 +5705,18 @@
             const item = (appState.lockets || []).find(l => l.id === locketId);
             if (!item) return;
 
+            const reactions = { ...(item.reactions || {}) };
+            reactions[emoji] = (reactions[emoji] || 0) + 1;
+            const lastReaction = {
+                emoji,
+                byUid: fbUser?.uid || '',
+                byName: currentUserProfile.displayName,
+                at: Date.now()
+            };
+
+            item.reactions = reactions;
+            item.lastReaction = lastReaction;
+            renderLockets();
             const cardEl = document.getElementById(`locket-card-${locketId}`);
             if (cardEl) {
                 for (let i = 0; i < 4; i++) {
@@ -5689,24 +5731,11 @@
                 }
             }
 
-            const reactions = { ...(item.reactions || {}) };
-            reactions[emoji] = (reactions[emoji] || 0) + 1;
-            const lastReaction = {
-                emoji,
-                byUid: fbUser?.uid || '',
-                byName: currentUserProfile.displayName,
-                at: Date.now()
-            };
-
-            item.reactions = reactions;
-            item.lastReaction = lastReaction;
-            renderLockets();
-
             if (isFirebaseConnected && fbDb && fbUser && currentRoomCode) {
                 const appId = getBaseAppId();
                 const roomId = sanitizeRoomId(currentRoomCode);
                 const locketRef = doc(fbDb, 'artifacts', appId, 'public', 'data', `lockets_${roomId}`, locketId);
-                await updateDoc(locketRef, { reactions, lastReaction });
+                await updateDoc(locketRef, { [`reactions.${emoji}`]: increment(1), lastReaction });
                 pushToPartner({
                     title: `${emoji} ${currentUserProfile.displayName} bereaksi di Locket!`,
                     body: item.caption || 'Cek Locket kamu ❤️',
@@ -5742,7 +5771,7 @@
                 const appId = getBaseAppId();
                 const roomId = sanitizeRoomId(currentRoomCode);
                 const locketRef = doc(fbDb, 'artifacts', appId, 'public', 'data', `lockets_${roomId}`, locketId);
-                await updateDoc(locketRef, { comments: updatedComments });
+                await updateDoc(locketRef, { comments: arrayUnion(newComment) });
                 pushToPartner({
                     title: `💬 Komentar dari ${currentUserProfile.displayName}`,
                     body: text,
@@ -5753,6 +5782,7 @@
         };
 
         window.deleteLocketItem = async function(locketId) {
+            if (!confirm('Hapus Locket ini?')) return;
             if (isFirebaseConnected && fbDb && fbUser && currentRoomCode) {
                 const appId = getBaseAppId();
                 const roomId = sanitizeRoomId(currentRoomCode);
@@ -5947,6 +5977,8 @@
                 const tabActive = document.getElementById('tab-locket')?.classList.contains('active');
                 if (tabActive && idx === 0) {
                     startLocketLiveCamera(false);
+                } else if (idx !== 0) {
+                    stopLocketLiveCamera();
                 }
             }
         };
@@ -5979,6 +6011,13 @@
         }
 
         function renderLockets() {
+            const t = document.getElementById('locket-deck-track');
+            const left = t ? t.scrollLeft : 0;
+            renderLocketsInner();
+            if (t) { t.style.scrollBehavior = 'auto'; t.scrollLeft = left; requestAnimationFrame(() => { t.style.scrollBehavior = ''; }); }
+        }
+
+        function renderLocketsInner() {
             const track = document.getElementById('locket-deck-track');
             const countPill = document.getElementById('locket-count-pill');
             if (!track) return;
@@ -6053,7 +6092,7 @@
                         </div>
 
                         <div class="relative locket-card-aspect w-full rounded-[1.85rem] overflow-hidden bg-neutral-900 shadow-inner">
-                            <img src="${item.image}" alt="Locket" class="w-full h-full object-cover">
+                            <img src="${safeImg(item.image)}" alt="Locket" class="w-full h-full object-cover">
                             <div onclick="handleLocketStoryZoneTap(${slideIdx}, -1)" class="absolute inset-y-0 left-0 w-1/4 z-10 cursor-pointer"></div>
                             <div onclick="handleLocketStoryZoneTap(${slideIdx}, 1)" class="absolute inset-y-0 right-0 w-1/4 z-10 cursor-pointer"></div>
                             ${item.caption ? `
@@ -6210,7 +6249,7 @@
 
             container.innerHTML = list.map(m => `
                 <div onclick="openLightbox('${m.id}')" class="group relative aspect-square rounded-2xl overflow-hidden bg-slate-100 dark:bg-neutral-800 border border-slate-200/50 dark:border-neutral-800 shadow-sm cursor-pointer">
-                    <img src="${m.image}" alt="${escapeHTML(m.caption)}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300">
+                    <img src="${safeImg(m.image)}" alt="${escapeHTML(m.caption)}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300">
                     <div class="absolute inset-x-0 bottom-0 p-2.5 bg-gradient-to-t from-black/75 via-black/35 to-transparent text-white">
                         <p class="text-[11px] font-bold truncate">${escapeHTML(m.caption)}</p>
                         <p class="text-[9px] text-white/75 truncate">${formatDateID(m.date, { day: 'numeric', month: 'short', year: 'numeric' })}</p>
@@ -6222,7 +6261,7 @@
         window.openLightbox = function(momentId) {
             const item = (appState.moments || []).find(m => m.id === momentId);
             if (!item) return;
-            document.getElementById('lightbox-img').src = item.image;
+            document.getElementById('lightbox-img').src = safeImg(item.image);
             document.getElementById('lightbox-date').textContent = formatDateID(item.date, { day: 'numeric', month: 'short', year: 'numeric' });
             document.getElementById('lightbox-author').textContent = `${item.uploadedByGender === 'cewe' ? '👧' : '👦'} ${item.uploadedByName || 'Pasangan'}`;
             document.getElementById('lightbox-location').textContent = item.location || 'Tempat Spesial';
@@ -6236,6 +6275,7 @@
         };
 
         window.deleteMomentItem = async function(momentId) {
+            if (!confirm('Hapus foto momen ini?')) return;
             if (isFirebaseConnected && fbDb && fbUser && currentRoomCode) {
                 const appId = getBaseAppId();
                 const roomId = sanitizeRoomId(currentRoomCode);
@@ -6355,6 +6395,8 @@
         };
 
         // --- UTILITIES: ESCAPE HTML & TOAST ---
+        function safeImg(s) { return /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(s || '') ? s : ''; }
+
         function escapeHTML(str) {
             return String(str || '')
                 .replace(/&/g, '&amp;')
@@ -6363,6 +6405,11 @@
                 .replace(/"/g, '&quot;')
                 .replace(/'/g, '&#39;');
         }
+
+        window.addEventListener('unhandledrejection', (e) => {
+            console.error(e.reason);
+            if (window.showToast) showToast('Ada kendala koneksi, coba lagi ya', 'ph-warning');
+        });
 
         let toastTimer = null;
         window.showToast = function(message, iconClass = 'ph-heart') {
